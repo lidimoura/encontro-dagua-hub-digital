@@ -216,8 +216,6 @@ const App: React.FC = () => {
                       <Routes>
                         {/* PUBLIC ROUTES - NO AUTH REQUIRED */}
                         <Route path="/" element={isProvaHost ? <ShowcasePage /> : <LandingPage />} />
-                        {/* Rota explícita para visualizar o modo hub.encontrodagua.com (Camada 2 aberta) */}
-                        <Route path="/hub" element={<LandingPage initialMode="hub-completo" />} />
                         {/* Showcase — tema original açaí/roxo com Portão de Acesso */}
                         <Route path="/showcase" element={<ShowcasePage />} />
                         <Route path="/showcase-hub" element={<ShowcasePage />} />

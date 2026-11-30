@@ -1,1679 +1,1636 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
 import {
-  Droplets,
-  Sparkles,
-  ArrowRight,
-  Compass,
-  Palette,
-  Database,
-  Cpu,
-  MessageCircle,
-  Calendar,
-  FileText,
-  ExternalLink,
-  Award,
-  HeartHandshake,
-  Play,
-  Send,
-  Bot,
-  User,
-  ChevronDown,
-  ChevronUp,
-  Layers,
-  ShieldCheck,
-  QrCode,
-  BookOpen,
-  Trash2,
-  BarChart3,
-  MapPin,
-  Globe,
+  Sparkles, Zap, Users, TrendingUp, QrCode, Menu, X, ChevronLeft, ChevronRight, ArrowRight,
+  Globe, CheckCircle, Copy, Play, Bot, Brain, MessageCircle, Linkedin, Github, ThumbsUp, ThumbsDown,
+  Heart, Briefcase, Link as LinkIcon, ChevronDown, Leaf, ShieldCheck, Target, BarChart3, Filter
 } from 'lucide-react';
-import { initGA4, trackPageView, trackEvent } from '@/lib/analytics';
+import { QRCodeSVG } from 'qrcode.react';
+import { QRCode } from 'react-qrcode-logo';
+import { ApplicationModal } from '@/components/ApplicationModal';
+import { KommoPartnerSection } from '@/components/KommoPartnerSection';
+import { PhoneSimulator } from '@/components/PhoneSimulator';
+import { CRMSimulator } from '@/components/CRMSimulator';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+import { useTranslation } from '@/hooks/useTranslation';
+import { handleStripeCheckout } from '@/lib/stripe';
+import { LeadCaptureModal } from '@/components/LeadCaptureModal';
+import { GoogleCalendarButton, GOOGLE_CALENDAR_SCHEDULE_URL } from '@/components/GoogleCalendarButton';
+import { translations } from '@/lib/translations';
 
-export interface LandingPageProps {
-  /**
-   * 'porta-entrada' => encontrodagua.com (Camada 1 leve, acolhedora e otimizada para Google Meu Negócio)
-   * 'hub-completo'  => hub.encontrodagua.com (Camada 2 já aberta com o que oferecemos no Hub: Módulos A/B/C/D, Preços, Hub OS & Cases STAR)
-   */
-  initialMode?: 'porta-entrada' | 'hub-completo';
-}
 
-/**
- * 🌿 CONFIGURAÇÃO CENTRAL DE ATIVOS MULTIMODAIS, DOMÍNIOS & LINKS OFICIAIS (Fácil edição em 1 linha!)
- */
-const HUB_CONFIG = {
-  brandName: "Encontro d'água - hub digital",
-  pitchPhrase: 'Reflorestando o digital tornando a tecnologia acessível e sustentável.',
-  founderName: 'Lídi Moura',
-  founderRole: 'Fundadora · Laboratório Digital AI-Native & Ecossistema Vivo',
-  domains: {
-    portaDeEntradaGMB: 'https://encontrodagua.com',
-    hubCompletoSolucoes: 'https://hub.encontrodagua.com',
-  },
-  links: {
-    formGuiaNorteador:
-      'https://docs.google.com/forms/d/e/1FAIpQLSdLue8fX9oO1hXyaugFAaYLT9HNWL2ABvrIpaVydlaJWAW72Q/viewform',
-    agendaGoogleMeet: 'https://calendar.app.google/xU6noRc9TU2J7TEL8',
-    whatsappBusiness:
-      'https://wa.me/5541992557600?text=Ol%C3%A1%2C%20L%C3%ADdi!%20Vim%20pelo%20Encontro%20d%27%C3%A1gua%20-%20hub%20digital%20e%20quero%20conversar!',
-    cartaoLinkDagua: 'https://link.encontrodagua.com/encontrodagua',
-    plataformaLinkDagua: 'https://link.encontrodagua.com',
-    amazoGuiaStreamlit: 'https://amazo-guia.streamlit.app',
-    amazoGuiaGithub: 'https://github.com/encontro-dagua-hub',
-    linkedinFounder: 'https://www.linkedin.com/in/lidimoura/',
-    githubOrg: 'https://github.com/encontro-dagua-hub',
-    planilhaMestraId: '1LgGFuL20vC7dKMEivZQ3A8L0s760wvWnF4ParO7W0j0',
-    appsScriptWebhookUrl: import.meta.env.VITE_APPS_SCRIPT_WEBHOOK_URL || '',
-  },
-  media: {
-    founderPhoto: '/profile.png',
-    amazoAvatar: '/avatar-amazo.jpeg',
-    logoTransp: '/logos/logo-transp.png',
-    hackathonG9Certificate: '/logos/Resultado-final-hackathon-G9.png',
-    linkDaguaDemoVideo: '/assets/videos/link-dagua-demo.mp4',
-    showcaseDemoVideo: '/showcase/showcase-demo.mp4',
-  },
-};
+// ── Canais Oficiais de Roteamento (V10.4) ──────────────────────────────────
+const AMAZO_G10_URL = 'https://amazo-guia-g10.streamlit.app/';
+const WA_BUSINESS_PHONE = '5541992557600';
+const HUB_EMAIL = 'encontrodaguahub@gmail.com';
+const HUB_CALENDAR_URL = GOOGLE_CALENDAR_SCHEDULE_URL;
 
-interface ChatMessage {
-  id: string;
-  sender: 'amazo' | 'user';
-  text: string;
-  timestamp: string;
-  topic?: string;
-  ctaLink?: { label: string; url: string };
-}
-
-const STORAGE_KEY_CHAT = 'amazo_lp_chat_memory_v1';
-const STORAGE_KEY_VISITOR = 'amazo_lp_visitor_info_v1';
-
-const AMAZO_KNOWLEDGE_BASE: Array<{
-  id: string;
-  questionLabel: string;
-  keywords: string[];
-  topic: string;
-  reply: string;
-  ctaLink?: { label: string; url: string };
-}> = [
-  {
-    id: 'o-que-fazemos',
-    questionLabel: '💧 O que o Encontro d’água faz na prática?',
-    keywords: ['o que faz', 'fazem', 'serviço', 'solução', 'prática', 'como funciona', 'ajuda'],
-    topic: 'O que fazemos',
-    reply:
-      "Nós integramos conhecimentos humanos e técnicos para transformar problemas ou demandas do dia a dia em soluções práticas, simples e acessíveis! Na prática, ajudamos você em 4 frentes:\n\n1️⃣ Identidade Visual & Presença Digital (`brand d'água`, Cartão Digital Link d'Água com QR Code dinâmico e Landing Pages);\n2️⃣ Organização de Processos & Automação Custo Zero (ClickUp, Google Workspace e Orquestrador inteligente);\n3️⃣ Dados Simples & Gestão (Planilhas modeladas, WebApps operacionais em Streamlit e Dashboards em Power BI);\n4️⃣ Inteligência Artificial com Fonte de Verdade RAG (assistentes como eu, que respondem sem inventar informações!).",
-    ctaLink: {
-      label: 'Preencher Guia Norteador 360º (Grátis)',
-      url: HUB_CONFIG.links.formGuiaNorteador,
-    },
-  },
-  {
-    id: 'para-quem-e-diferencial',
-    questionLabel: '🎯 Para quem fazemos e qual o nosso diferencial?',
-    keywords: ['para quem', 'público', 'diferencial', 'cliente zero', 'por que', 'escolher'],
-    topic: 'Para quem & Diferencial',
-    reply:
-      "Fazemos para pequenos negócios locais, profissionais autônomos, comunidades, ONGs e projetos socioambientais que buscam organização e praticidade sem sistemas frios ou caros.\n\n✨ Nosso grande diferencial: nós somos o nosso próprio Cliente Zero! Tudo o que oferecemos é construído e validado primeiro aqui no nosso laboratório digital pela nossa fundadora Lídi Moura — unindo escuta humana (Psicologia UFAM + 10 anos em Customer Success) com engenharia premiada (1º Lugar no Hackathon Internacional ONE G9, 2º Lugar no ONE G10 e Dupla Certificação Oracle Cloud OCI).",
-    ctaLink: {
-      label: 'Agendar conversa com a Lídi no Google Meet',
-      url: HUB_CONFIG.links.agendaGoogleMeet,
-    },
-  },
-  {
-    id: 'link-dagua-e-brand',
-    questionLabel: '🎨 Como funcionam o Cartão Link d’Água e o brand d’água?',
-    keywords: ['link', 'cartão', 'qr code', 'brand', 'cor', 'paleta', 'identidade', 'logo', 'canva', 'figurinha'],
-    topic: "Link d'Água & brand d'água",
-    reply:
-      "O **Link d'Água** (`link.encontrodagua.com`) é a nossa vitrine digital interativa com QR Code dinâmico: em vez de um cartão de papel que se perde, você tem uma página viva com seus links, portfólio e WhatsApp (a partir de R$ 80 na versão essencial ou R$ 197 completa).\n\nJá o **`brand d'água`** (R$ 390) organiza toda a alma visual da sua marca: entregamos o seu Card Visual de Paleta de Cores com códigos Hexadecimais, o seu BrandKit como Prompt Mestre (para você gerar artes alinhadas no Canva, Google Pics ou ChatGPT) e um Pack de 5 Figurinhas personalizadas para o seu WhatsApp!",
-    ctaLink: {
-      label: "Ver Cartão Oficial no Link d'Água",
-      url: HUB_CONFIG.links.cartaoLinkDagua,
-    },
-  },
-  {
-    id: 'amazo-rag-e-hub-os',
-    questionLabel: '🧠 O que são a Fonte de Verdade RAG (Amazô) e o Hub OS?',
-    keywords: ['rag', 'fonte de verdade', 'amazo', 'amazô', 'hub os', 'orquestrador', 'planilha', 'automação', 'ia'],
-    topic: 'Fonte de Verdade RAG & Hub OS',
-    reply:
-      "A **Fonte de Verdade RAG** (que nasceu no projeto Amazô.guia do Challenge ONE G10) é a organização estruturada de todas as regras, preços, história e documentos do seu negócio para que qualquer IA ou equipe consulte apenas fatos reais, sem alucinar!\n\nE o **Hub OS** é o coração vivo do nosso laboratório: quando você preenche nosso Guia Norteador, nosso Orquestrador cria em menos de 15 segundos a sua pasta padronizada no Google Drive (`04_Clientes`), atualiza a Planilha Mestra Viva no Google Sheets, pinta o seu Card Visual de Cores no Google Slides e já organiza o seu projeto no ClickUp!",
-    ctaLink: {
-      label: 'Conhecer o Guia Norteador do Hub OS',
-      url: HUB_CONFIG.links.formGuiaNorteador,
-    },
-  },
-  {
-    id: 'precos-e-impacto-social',
-    questionLabel: '💰 Quais são os valores e a Bolsa de Impacto Social?',
-    keywords: ['preço', 'valor', 'custo', 'quanto custa', 'investimento', 'bolsa', 'desconto', 'ong', 'social', 'ods'],
-    topic: 'Valores & Impacto Social',
-    reply:
-      "Trabalhamos com preços super transparentes e acessíveis, além de 3 modalidades (Ensinar, Juntos ou Full Service):\n• Sessão de Diagnóstico Express + Mapa de Ação: R$ 180\n• Cartão Digital Link d'Água + QR Code: R$ 80 (simples) a R$ 197 (completo)\n• Kit Identidade `brand d'água` + BrandKit-Prompt: R$ 390\n• Automação de Rotina (ClickUp / Apps Script / Kommo): a partir de R$ 680\n• WebApp Operacional em Streamlit + Planilha Modelada: a partir de R$ 890\n• Assistente de IA RAG 24/7: a partir de R$ 80/mês + setup\n\n🌱 **Política Afirmativa:** Comunidades da Amazônia, ribeirinhos, indígenas, quilombolas, pessoas pretas, mães/pais solo, neurodivergentes, PcD, LGBTQIAPN+ e ONGs contam com avaliação de bolsa social (até 60% de desconto decidido diretamente pela fundadora Lídi Moura).",
-    ctaLink: {
-      label: 'Falar no WhatsApp sobre meu projeto',
-      url: HUB_CONFIG.links.whatsappBusiness,
-    },
-  },
-];
-
-export const LandingPage: React.FC<LandingPageProps> = ({ initialMode }) => {
-  const location = useLocation();
-  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
-
-  // Detecta automaticamente se o visitante entrou por hub.encontrodagua.com (ou rota /hub)
-  // vs encontrodagua.com (Porta de Entrada leve para Google Meu Negócio)
-  const isHubSubdomain =
-    initialMode === 'hub-completo' ||
-    hostname === 'hub.encontrodagua.com' ||
-    hostname.startsWith('hub.') ||
-    location.pathname === '/hub';
-
-  const [isLayer2Unlocked, setIsLayer2Unlocked] = useState<boolean>(isHubSubdomain);
-  const [activeVideoModal, setActiveVideoModal] = useState<string | null>(null);
-  const layer2Ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (isHubSubdomain) {
-      setIsLayer2Unlocked(true);
-    }
-  }, [isHubSubdomain]);
-
-  // Estado do Chat Conversacional da Amazô com Memória Salva
-  const [visitorInfo, setVisitorInfo] = useState<{ name: string; contact: string }>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_VISITOR);
-      return saved ? JSON.parse(saved) : { name: '', contact: '' };
-    } catch {
-      return { name: '', contact: '' };
-    }
-  });
-  const [showVisitorForm, setShowVisitorForm] = useState<boolean>(false);
-  const [chatInput, setChatInput] = useState<string>('');
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const [messages, setMessages] = useState<ChatMessage[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CHAT);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return [
-      {
-        id: 'welcome-1',
-        sender: 'amazo',
-        text: "Olá! Eu sou a **Amazô**, a inteligência artificial guia do **Encontro d'água - hub digital**. 🌿💧\n\nMinha memória fica salva aqui no seu navegador (e também pode ser registrada na nossa Planilha Mestra para a Lídi acompanhar você). Clique em uma das perguntas abaixo ou digite sua dúvida sobre **o que fazemos, para quem fazemos, por que fazemos e nosso diferencial**!",
-        timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        topic: 'Boas-vindas',
-      },
-    ];
-  });
-
-  const chatContainerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    initGA4();
-    trackPageView(
-      isHubSubdomain ? '/hub-solucoes' : '/porta-entrada-gmb',
-      isHubSubdomain
-        ? "Encontro d'água - hub digital | hub.encontrodagua.com (Soluções, Hub OS & Cases STAR)"
-        : "Encontro d'água - hub digital | encontrodagua.com (Porta de Entrada Oficial)"
-    );
-  }, [isHubSubdomain]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_CHAT, JSON.stringify(messages));
-    } catch {
-      // ignore
-    }
-    if (chatContainerRef.current) {
-      chatContainerRef.current.scrollTop = chatContainerRef.current.scrollHeight;
-    }
-  }, [messages]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY_VISITOR, JSON.stringify(visitorInfo));
-    } catch {
-      // ignore
-    }
-  }, [visitorInfo]);
-
-  const persistMemoryToGoogleSheets = async (
-    userMsg: string,
-    amazoReply: string,
-    topic: string
-  ) => {
-    trackEvent({
-      action: 'amazo_chat_interaction',
-      category: 'amazo_ai_lp',
-      label: `${hostname || 'local'}:${topic}`,
-    });
-
-    let sessionId = localStorage.getItem('amazo_lp_session_id');
-    if (!sessionId) {
-      sessionId = 'sess_' + Math.random().toString(36).substring(2, 10) + '_' + Date.now();
-      localStorage.setItem('amazo_lp_session_id', sessionId);
-    }
-
-    setSyncStatus('saving');
-
-    if (HUB_CONFIG.links.appsScriptWebhookUrl) {
-      try {
-        await fetch(HUB_CONFIG.links.appsScriptWebhookUrl, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({
-            sessionId,
-            visitorName: visitorInfo.name || 'Visitante LP',
-            visitorContact: visitorInfo.contact || 'Não informado',
-            userMessage: userMsg,
-            amazoReply,
-            topic,
-            layer: isHubSubdomain
-              ? 'hub.encontrodagua.com (Vitrine Hub & Soluções)'
-              : isLayer2Unlocked
-                ? 'encontrodagua.com -> Destravou Camada 2 (Lead Qualificado)'
-                : 'encontrodagua.com (Porta de Entrada / Google Meu Negócio)',
-          }),
-        });
-      } catch {
-        // fallback localStorage
-      }
-    }
-
-    setTimeout(() => setSyncStatus('saved'), 400);
-  };
-
-  const handleAskAmazo = (questionText: string, predefinedId?: string) => {
-    const trimmed = questionText.trim();
-    if (!trimmed) return;
-
-    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const userMessage: ChatMessage = {
-      id: 'usr_' + Date.now(),
-      sender: 'user',
-      text: trimmed,
-      timestamp: now,
-    };
-
-    const lower = trimmed.toLowerCase();
-    const matched = predefinedId
-      ? AMAZO_KNOWLEDGE_BASE.find((item) => item.id === predefinedId)
-      : AMAZO_KNOWLEDGE_BASE.find((item) =>
-          item.keywords.some((kw) => lower.includes(kw.toLowerCase()))
-        );
-
-    let replyText = '';
-    let topic = 'Dúvida Personalizada';
-    let ctaLink: { label: string; url: string } | undefined = {
-      label: 'Iniciar Guia Norteador 360º',
-      url: HUB_CONFIG.links.formGuiaNorteador,
-    };
-
-    if (matched) {
-      replyText = matched.reply;
-      topic = matched.topic;
-      ctaLink = matched.ctaLink;
-    } else {
-      replyText =
-        `Que ótima pergunta sobre **"${trimmed}"**! 🌿\n\n` +
-        `Aqui no **Encontro d'água - hub digital**, nós desenhamos cada solução sob medida a partir da nossa Fonte de Verdade RAG e do **Hub OS**: desde Cartões Digitais no **Link d'Água** e identidade **brand d'água** até automações no **ClickUp / Google Workspace**, WebApps em **Streamlit** e agentes de **IA**.\n\n` +
-        `Você pode deixar seu nome e WhatsApp aqui no botão **"Identificar meu contato"** do chat ou preencher nosso **Guia Norteador 360º** para a Lídi analisar pessoalmente sua demanda!`;
-    }
-
-    const amazoMessage: ChatMessage = {
-      id: 'amz_' + (Date.now() + 1),
-      sender: 'amazo',
-      text: replyText,
-      timestamp: now,
-      topic,
-      ctaLink,
-    };
-
-    setMessages((prev) => [...prev, userMessage, amazoMessage]);
-    setChatInput('');
-    persistMemoryToGoogleSheets(trimmed, replyText, topic);
-  };
-
-  const handleClearChatMemory = () => {
-    localStorage.removeItem(STORAGE_KEY_CHAT);
-    setMessages([
-      {
-        id: 'welcome-reset',
-        sender: 'amazo',
-        text: "Memória local reiniciada! 🌿 Como posso ajudar você a conhecer o **Encontro d'água - hub digital** hoje?",
-        timestamp: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
-  };
-
-  const handleUnlockLayer2 = (sourceLabel: string) => {
-    trackEvent({
-      action: 'lead_qualified_unlock_layer2',
-      category: 'conversion_funnel',
-      label: sourceLabel,
-      value: 1,
-    });
-    setIsLayer2Unlocked(true);
-    setTimeout(() => {
-      layer2Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 150);
-  };
+// ── IcebergDetails: detalhes técnicos e credenciais (Responsivo & Bilíngue) ─
+function IcebergDetails({ isEn }: { isEn?: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const items = isEn
+    ? [
+        {
+          title: 'Data Analysis, BI & Structuring',
+          content: 'End-to-end organization of business data, rules, catalogs, and documents from scratch. Executive dashboards and automated satisfaction surveys with Power BI (Bradesco Foundation Certified), Python, and Streamlit.',
+        },
+        {
+          title: 'Applied AI, RAG & Automation (ONE G10 & G11)',
+          content: 'AI Agent architecture on GPTMaker integrated with Kommo CRM and auditable SDR-RAG systems (Amazô.guia G10). Specialized in G10 AI for Tech and G11 AI for Business (Oracle Next Education + Alura).',
+        },
+        {
+          title: 'Technical Leadership & Data Science (G9 Champion)',
+          content: 'Graduated in Data Science from ONE (G9) and Technical Lead of the 1st-place winning team at the G9 NoCountry Hackathon, leading data architecture, Cloud integration, and the official Demoday pitch.',
+        },
+        {
+          title: 'Oracle Cloud (OCI), Security & Stack',
+          content: 'Certified OCI Foundations Associate and OCI AI Foundations Associate. Backend on Supabase (PostgreSQL + multi-tenant RLS), REST APIs, Webhooks, React/TypeScript, and LGPD compliance by design.',
+        },
+      ]
+    : [
+        {
+          title: 'Análise de Dados, BI & Estruturação',
+          content: 'Organização completa de dados, regras de negócio, catálogos e documentos do zero. Dashboards executivos e pesquisas de satisfação automatizadas com Power BI (Certificada Fundação Bradesco), Python e Streamlit.',
+        },
+        {
+          title: 'IA Aplicada, RAG & Automação (G10 & G11 ONE)',
+          content: 'Arquitetura de Agentes de IA no GPTMaker integrados ao Kommo CRM e sistemas SDR-RAG auditáveis (Amazô.guia G10). Especializações G10 IA for Tech e G11 IA for Business (Oracle Next Education + Alura).',
+        },
+        {
+          title: 'Liderança Técnica & Data Science (Campeã G9)',
+          content: 'Formada em Data Science pelo programa ONE (G9) e Líder Técnica da equipe campeã em 1º lugar no Hackathon G9 NoCountry, conduzindo arquitetura de dados, integração Cloud e pitch oficial.',
+        },
+        {
+          title: 'Cloud Oracle (OCI), Segurança & Stack',
+          content: 'Certificada OCI Foundations Associate e OCI AI Foundations Associate. Backend em Supabase (PostgreSQL + RLS multi-tenant), APIs REST, Webhooks, React/TypeScript e conformidade LGPD by design.',
+        },
+      ];
 
   return (
-    <div className="min-h-screen bg-[#160F1D] text-[#FAF8F5] font-sans selection:bg-[#D4AF37]/30 selection:text-[#FAF8F5]">
-      {/* BARRA SUPERIOR DE ECOSSISTEMA (MOSTRA A CONEXÃO ENTRE ENCONTRODAGUA.COM E HUB.ENCONTRODAGUA.COM) */}
-      <div className="bg-[#110B17] border-b border-white/10 py-2 px-4 text-[11px] sm:text-xs text-[#FAF8F5]/75">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MapPin className="w-3.5 h-3.5 text-[#00A67E]" />
-            <span>
-              <strong>Manaus, Amazônia — Atendimento Brasil &amp; Global (PT · EN · ES)</strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="text-[#FAF8F5]/50 hidden sm:inline">Navegação em 2 Camadas:</span>
-            <a
-              href="https://encontrodagua.com"
-              onClick={() =>
-                trackEvent({
-                  action: 'switch_domain_layer',
-                  category: 'navigation',
-                  label: 'encontrodagua.com_porta_entrada',
-                })
-              }
-              className={`px-2 py-0.5 rounded-md transition-colors ${
-                !isHubSubdomain && !isLayer2Unlocked
-                  ? 'bg-[#00A67E]/20 text-[#00A67E] font-semibold border border-[#00A67E]/40'
-                  : 'hover:text-[#D4AF37]'
-              }`}
-            >
-              1. encontrodagua.com (Essencial)
-            </a>
-            <span>→</span>
-            <a
-              href="https://hub.encontrodagua.com"
-              onClick={(e) => {
-                // Se estiver rodando localmente ou no mesmo domínio, abre a Camada 2 suavemente também
-                if (hostname !== 'encontrodagua.com') {
-                  e.preventDefault();
-                  handleUnlockLayer2('top_bar_hub_domain_switch');
-                }
-              }}
-              className={`px-2 py-0.5 rounded-md transition-colors ${
-                isHubSubdomain || isLayer2Unlocked
-                  ? 'bg-[#D4AF37]/20 text-[#E6C687] font-semibold border border-[#D4AF37]/40'
-                  : 'hover:text-[#D4AF37]'
-              }`}
-            >
-              2. hub.encontrodagua.com (Soluções &amp; Cases STAR)
-            </a>
-          </div>
-        </div>
-      </div>
+    <div className="mt-6 w-full text-center">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-semibold transition-all group"
+      >
+        <ChevronDown className={`w-4 h-4 text-amber-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+        {open
+          ? (isEn ? 'Hide technical details & credentials' : 'Ocultar detalhes técnicos e credenciais')
+          : (isEn ? 'View technical details, certifications & stack (for clients, recruiters & hunters)' : 'Ver detalhes técnicos, certificações e stack (para clientes, recrutadores e hunters)')}
+        <ChevronDown className={`w-4 h-4 text-amber-400 transition-transform duration-300 ${open ? 'rotate-180' : ''}`} />
+      </button>
 
-      {/* HEADER PRINCIPAL */}
-      <header className="sticky top-0 z-40 bg-[#160F1D]/90 backdrop-blur-md border-b border-[#D4AF37]/15">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 py-3.5 flex items-center justify-between">
-          <a
-            href="#topo"
-            className="flex items-center gap-3 group focus:outline-none"
-            onClick={() =>
-              trackEvent({ action: 'header_logo_click', category: 'navigation', label: 'top' })
-            }
-          >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#2D1B36] to-[#1B4D3E] border border-[#D4AF37]/40 flex items-center justify-center shadow-md">
-              <Droplets className="w-5 h-5 text-[#D4AF37]" />
+      {open && (
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-left animate-in fade-in slide-in-from-top-2 duration-300">
+          {items.map(item => (
+            <div key={item.title} className="bg-slate-900/70 border border-white/10 hover:border-amber-500/30 rounded-2xl p-5 transition-colors">
+              <h4 className="text-white font-bold text-sm mb-2 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-teal-400 flex-shrink-0" />
+                {item.title}
+              </h4>
+              <p className="text-slate-300 text-xs leading-relaxed">{item.content}</p>
             </div>
-            <div>
-              <span className="block text-base sm:text-lg font-bold tracking-tight text-[#FAF8F5]">
-                Encontro d&apos;água <span className="text-[#D4AF37] font-normal">- hub digital</span>
-              </span>
-              <span className="block text-[11px] text-[#FAF8F5]/65">
-                {isHubSubdomain
-                  ? 'hub.encontrodagua.com · Catálogo de Soluções, Hub OS & Cases STAR'
-                  : 'encontrodagua.com · Laboratório Digital & Tecnologia Acessível'}
-              </span>
-            </div>
-          </a>
-
-          <nav className="hidden md:flex items-center gap-6 text-sm text-[#FAF8F5]/80">
-            <a href="#essencia" className="hover:text-[#D4AF37] transition-colors">
-              O que fazemos
-            </a>
-            <a href="#vitrine-viva" className="hover:text-[#D4AF37] transition-colors">
-              Vitrine Viva
-            </a>
-            <a href="#amazo-chat" className="hover:text-[#00A67E] transition-colors flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-[#00A67E]" />
-              Conversar com a Amazô
-            </a>
-            <button
-              onClick={() => handleUnlockLayer2('header_nav_showcase_star')}
-              className="text-[#D4AF37] hover:underline font-medium flex items-center gap-1"
-            >
-              Soluções do Hub &amp; Cases STAR
-            </button>
-          </nav>
-
-          <div className="flex items-center gap-2.5">
-            <a
-              href={HUB_CONFIG.links.formGuiaNorteador}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() =>
-                trackEvent({
-                  action: 'cta_guia_norteador_click',
-                  category: 'conversion',
-                  label: 'header_button',
-                })
-              }
-              className="px-4 py-2 rounded-xl bg-[#00A67E] hover:bg-[#00A67E]/90 text-[#160F1D] font-semibold text-xs sm:text-sm transition-all shadow-lg shadow-[#00A67E]/20 flex items-center gap-1.5"
-            >
-              <span>Guia Norteador 360º</span>
-              <ArrowRight className="w-4 h-4" />
-            </a>
-          </div>
-        </div>
-      </header>
-
-      {/* ════════════════════════════════════════════════════════════════════════
-          CAMADA 1 — PORTA DE ENTRADA OFICIAL (`encontrodagua.com` + GOOGLE MEU NEGÓCIO)
-      ════════════════════════════════════════════════════════════════════════ */}
-      <main id="topo">
-        {/* DOBRA 1: HERO EDITORIAL HUMANO */}
-        <section className="relative overflow-hidden pt-10 pb-16 sm:pt-16 sm:pb-20 border-b border-white/10">
-          <div className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#2D1B36]/60 blur-3xl" />
-          <div className="pointer-events-none absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-[#1B4D3E]/40 blur-3xl" />
-
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 relative z-10">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              <div className="lg:col-span-7 space-y-6">
-                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#2D1B36] border border-[#D4AF37]/40 text-xs sm:text-sm text-[#E6C687]">
-                  <Droplets className="w-4 h-4 text-[#D4AF37]" />
-                  <span>
-                    {isHubSubdomain
-                      ? 'Hub de Soluções, Dados, IA & Automação · Manaus-AM'
-                      : 'Porta de Entrada Oficial · Manaus, Amazônia para o Mundo'}
-                  </span>
-                </div>
-
-                <h1 className="text-3xl sm:text-5xl font-bold tracking-tight leading-[1.15] text-[#FAF8F5]">
-                  &ldquo;Reflorestando o digital tornando a tecnologia{' '}
-                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-[#D4AF37] via-[#E6C687] to-[#00A67E]">
-                    acessível e sustentável.
-                  </span>
-                  &rdquo;
-                </h1>
-
-                <p className="text-base sm:text-lg text-[#FAF8F5]/85 leading-relaxed max-w-2xl">
-                  Integramos conhecimentos humanos e técnicos para transformar problemas ou demandas do
-                  dia a dia em <strong>soluções simples, práticas e colaborativas</strong>. Sem jargões
-                  complicados e validando tudo primeiro em nosso próprio laboratório digital.
-                </p>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-2">
-                  <a
-                    href="#amazo-chat"
-                    onClick={() =>
-                      trackEvent({
-                        action: 'hero_scroll_to_amazo',
-                        category: 'engagement',
-                        label: 'hero_primary',
-                      })
-                    }
-                    className="px-6 py-3.5 rounded-xl bg-[#00A67E] hover:bg-[#00A67E]/90 text-[#160F1D] font-bold text-sm sm:text-base transition-all shadow-lg shadow-[#00A67E]/25 flex items-center justify-center gap-2"
-                  >
-                    <Bot className="w-5 h-5" />
-                    <span>Conversar com a Amazô (IA Guia)</span>
-                  </a>
-
-                  <button
-                    onClick={() => handleUnlockLayer2('hero_explore_hub_solutions')}
-                    className="px-5 py-3.5 rounded-xl bg-[#2D1B36] hover:bg-[#372242] border border-[#D4AF37]/60 text-[#FAF8F5] font-semibold text-sm sm:text-base transition-all flex items-center justify-center gap-2"
-                  >
-                    <Globe className="w-4 h-4 text-[#D4AF37]" />
-                    <span>Ver o que oferecemos no Hub (Módulos &amp; Cases)</span>
-                  </button>
-                </div>
-
-                <div className="pt-3 flex flex-wrap items-center gap-3 text-xs text-[#FAF8F5]/75">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/5 border border-white/10">
-                    <Award className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    1º Lugar Hackathon ONE G9 &amp; 2º Lugar G10
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/5 border border-white/10">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#00A67E]" />
-                    Dupla Certificação Oracle Cloud (OCI)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/5 border border-white/10">
-                    <HeartHandshake className="w-3.5 h-3.5 text-[#E6C687]" />
-                    Psicologia (UFAM) + Dados &amp; IA
-                  </span>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5">
-                <div className="rounded-2xl bg-gradient-to-b from-[#2D1B36]/90 to-[#160F1D] border border-[#D4AF37]/30 p-5 sm:p-6 shadow-2xl space-y-5">
-                  <div className="flex items-center gap-4">
-                    <img
-                      src={HUB_CONFIG.media.founderPhoto}
-                      alt="Lídi Moura — Fundadora do Encontro d'água - hub digital"
-                      className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover border-2 border-[#D4AF37]"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = HUB_CONFIG.media.logoTransp;
-                      }}
-                    />
-                    <div>
-                      <span className="inline-block text-[11px] uppercase tracking-wider text-[#D4AF37] font-semibold">
-                        Quem caminha com você
-                      </span>
-                      <h2 className="text-lg sm:text-xl font-bold text-[#FAF8F5]">
-                        Lídi Moura
-                      </h2>
-                      <p className="text-xs sm:text-sm text-[#FAF8F5]/75">
-                        Fundadora · Analista de Dados, Engenheira de Prompt &amp; Automação
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="text-xs sm:text-sm text-[#FAF8F5]/85 leading-relaxed bg-black/25 p-3.5 rounded-xl border border-white/10">
-                    &ldquo;Criei o <strong>Encontro d&apos;água - hub digital</strong> como um laboratório
-                    vivo: primeiro organizamos e automatizamos nossa própria operação com o{' '}
-                    <span className="text-[#D4AF37] font-medium">Hub OS</span>, nossa{' '}
-                    <span className="text-[#00A67E] font-medium">Fonte de Verdade RAG</span> e o{' '}
-                    <span className="text-[#E6C687] font-medium">brand d&apos;água</span> — para então
-                    entregar a você soluções testadas, humanas e sem desperdício.&rdquo;
-                  </p>
-
-                  <div className="relative rounded-xl overflow-hidden border border-[#D4AF37]/30 bg-black/40 group">
-                    <div className="p-4 flex items-center justify-between">
-                      <div className="space-y-0.5">
-                        <span className="text-[11px] text-[#00A67E] font-semibold uppercase tracking-wider">
-                          Bastidores em Vídeo (1 min)
-                        </span>
-                        <p className="text-xs sm:text-sm font-medium text-[#FAF8F5]">
-                          Veja o Link d&apos;Água e nosso Ecossistema em ação
-                        </p>
-                      </div>
-                      <button
-                        onClick={() => {
-                          trackEvent({
-                            action: 'open_demo_video',
-                            category: 'engagement',
-                            label: 'hero_video_slot',
-                          });
-                          setActiveVideoModal(HUB_CONFIG.media.linkDaguaDemoVideo);
-                        }}
-                        className="w-11 h-11 rounded-xl bg-[#D4AF37] hover:bg-[#E6C687] text-[#160F1D] flex items-center justify-center transition-transform group-hover:scale-105 shadow-md"
-                        aria-label="Assistir vídeo de demonstração"
-                      >
-                        <Play className="w-5 h-5 fill-current" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* DOBRA 2: AS 4 PERGUNTAS ESSENCIAIS */}
-        <section id="essencia" className="py-14 sm:py-20 border-b border-white/10">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="text-center max-w-3xl mx-auto space-y-3">
-              <span className="text-xs uppercase tracking-widest text-[#D4AF37] font-semibold">
-                Clareza &amp; Simplicidade desde o Primeiro Encontro
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#FAF8F5]">
-                Entenda o nosso laboratório digital em 4 respostas diretas
-              </h2>
-              <p className="text-sm sm:text-base text-[#FAF8F5]/75">
-                Sem termos difíceis para espantar você: veja como transformamos necessidades reais em
-                praticidade.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="rounded-2xl bg-[#2D1B36]/55 border border-white/10 hover:border-[#D4AF37]/40 p-6 transition-all space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37] font-bold">
-                  1
-                </div>
-                <h3 className="text-lg sm:text-xl font-bold text-[#FAF8F5]">
-                  🛠️ O que fazemos?
-                </h3>
-                <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                  Integramos conhecimentos de <strong>escuta humana, design, dados e inteligência artificial</strong> para
-                  organizar a sua rotina e a sua presença digital. Criamos desde o seu{' '}
-                  <strong>Cartão Digital Link d&apos;Água com QR Code</strong> e a identidade{' '}
-                  <strong>brand d&apos;água</strong> até <strong>planilhas automatizadas</strong>,{' '}
-                  <strong>aplicativos simples de vendas/gestão</strong> e <strong>assistentes de IA</strong>.
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2D1B36]/55 border border-white/10 hover:border-[#00A67E]/40 p-6 transition-all space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#00A67E]/15 border border-[#00A67E]/40 flex items-center justify-center text-[#00A67E] font-bold">
-                  2
-                </div>
-                <h3 className="text-lg sm:text-xl font-bold text-[#FAF8F5]">
-                  🤝 Para quem fazemos?
-                </h3>
-                <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                  Para <strong>pequenos negócios locais</strong> (cafés, comércios, serviços),{' '}
-                  <strong>profissionais autônomos</strong>, <strong>comunidades</strong>,{' '}
-                  <strong>ONGs</strong> e <strong>projetos socioambientais</strong> que precisam de
-                  organização e tecnologia prática, mas não querem sistemas caros, frios ou difíceis de
-                  usar.
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2D1B36]/55 border border-white/10 hover:border-[#00A67E]/40 p-6 transition-all space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#1B4D3E] border border-[#00A67E]/40 flex items-center justify-center text-[#00A67E] font-bold">
-                  3
-                </div>
-                <h3 className="text-lg sm:text-xl font-bold text-[#FAF8F5]">
-                  🌱 Por que fazemos?
-                </h3>
-                <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                  Porque nossa missão é{' '}
-                  <strong>&ldquo;Reflorestando o digital tornando a tecnologia acessível e sustentável.&rdquo;</strong>{' '}
-                  Acreditamos que a tecnologia deve respeitar o ritmo humano, devolver tempo livre e
-                  gerar impacto positivo real na Amazônia e no mundo (alinhado às 17 ODS da ONU).
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2D1B36]/55 border border-white/10 hover:border-[#D4AF37]/40 p-6 transition-all space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37] font-bold">
-                  4
-                </div>
-                <h3 className="text-lg sm:text-xl font-bold text-[#FAF8F5]">
-                  ✨ Qual é o nosso diferencial?
-                </h3>
-                <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                  <strong>Somos o nosso próprio Cliente Zero.</strong> Antes de indicar qualquer
-                  ferramenta para você, nós a validamos em nós mesmos: organizamos o próprio Hub com a
-                  nossa <strong>Fonte de Verdade RAG (Amazô.guia)</strong>, com o sistema{' '}
-                  <strong>Hub OS</strong> e com o <strong>brand d&apos;água</strong>, além de ensinar
-                  você a ter autonomia.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* DOBRA 3: OS 3 LINKS DIRECIONADOS DE VITRINE VIVA */}
-        <section id="vitrine-viva" className="py-14 sm:py-20 border-b border-white/10 bg-[#1B1224]">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-2 max-w-2xl">
-                <span className="text-xs uppercase tracking-widest text-[#00A67E] font-semibold">
-                  Prova Prática em 1 Clique
-                </span>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#FAF8F5]">
-                  Experimente agora 3 soluções reais que já criamos e usamos no Hub
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-[#FAF8F5]/70">
-                Clique em qualquer cartão para abrir a solução funcionando ou ver o bastidor real:
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {/* Card Direcionado 1: Cartão Digital Link d'Água */}
-              <div className="rounded-2xl bg-[#2D1B36]/80 border border-[#D4AF37]/30 p-6 flex flex-col justify-between space-y-5 hover:translate-y-[-2px] transition-all">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-full bg-[#00A67E]/20 text-[#00A67E] text-xs font-semibold">
-                      Em Produção · Produto Próprio
-                    </span>
-                    <QrCode className="w-5 h-5 text-[#D4AF37]" />
-                  </div>
-                  <h3 className="text-xl font-bold text-[#FAF8F5]">
-                    1. Cartão Digital Link d&apos;Água
-                  </h3>
-                  <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                    Veja como apresentamos o que fazemos e oferecemos através do nosso próprio{' '}
-                    <strong>Cartão Digital Interativo com QR Code Dinâmico</strong>. É o mesmo formato
-                    que entregamos pronto (ou como bônus!) para os nossos clientes.
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <a
-                    href={HUB_CONFIG.links.cartaoLinkDagua}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackEvent({
-                        action: 'click_vitrine_linkdagua',
-                        category: 'targeted_showcase',
-                        label: 'cartao_oficial_linkdagua',
-                      })
-                    }
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#E6C687] text-[#160F1D] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <span>Abrir Cartão Link d&apos;Água Ao Vivo</span>
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
-                  <button
-                    onClick={() => {
-                      trackEvent({
-                        action: 'click_vitrine_linkdagua_video',
-                        category: 'targeted_showcase',
-                        label: 'video_demo_linkdagua',
-                      });
-                      setActiveVideoModal(HUB_CONFIG.media.linkDaguaDemoVideo);
-                    }}
-                    className="w-full py-2 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-[#FAF8F5]/85 text-xs flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Play className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>Assistir demonstração rápida em vídeo</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Card Direcionado 2: Amazô.guia & Fonte de Verdade RAG */}
-              <div className="rounded-2xl bg-[#2D1B36]/80 border border-[#00A67E]/30 p-6 flex flex-col justify-between space-y-5 hover:translate-y-[-2px] transition-all">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-full bg-[#00A67E]/20 text-[#00A67E] text-xs font-semibold">
-                      Challenge ONE G10 · RAG Auditado
-                    </span>
-                    <BookOpen className="w-5 h-5 text-[#00A67E]" />
-                  </div>
-                  <h3 className="text-xl font-bold text-[#FAF8F5]">
-                    2. Amazô.guia &amp; Fonte de Verdade RAG
-                  </h3>
-                  <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                    Veja como organizamos toda a história, regras de negócio, catálogo e portfólio do
-                    próprio Hub em uma <strong>Fonte de Verdade RAG</strong> para alimentar agentes de
-                    IA sem inventar informações (e você já pode testar a Amazô logo abaixo!).
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <a
-                    href="#amazo-chat"
-                    onClick={() =>
-                      trackEvent({
-                        action: 'click_vitrine_amazo_rag',
-                        category: 'targeted_showcase',
-                        label: 'testar_amazo_na_lp',
-                      })
-                    }
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#00A67E] hover:bg-[#00A67E]/90 text-[#160F1D] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <Bot className="w-4 h-4" />
-                    <span>Testar a Amazô Agora nesta Página</span>
-                  </a>
-                  <button
-                    onClick={() => handleUnlockLayer2('card_amazo_rag_ver_case_star')}
-                    className="w-full py-2 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-[#FAF8F5]/85 text-xs flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>Ver arquitetura RAG &amp; Case STAR em hub.encontrodagua.com</span>
-                    <ArrowRight className="w-3.5 h-3.5 text-[#00A67E]" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Card Direcionado 3: Hub OS & brand d'água */}
-              <div className="rounded-2xl bg-[#2D1B36]/80 border border-[#D4AF37]/30 p-6 flex flex-col justify-between space-y-5 hover:translate-y-[-2px] transition-all">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="px-2.5 py-1 rounded-full bg-[#D4AF37]/20 text-[#E6C687] text-xs font-semibold">
-                      Coração do Laboratório · Cliente Zero
-                    </span>
-                    <Cpu className="w-5 h-5 text-[#D4AF37]" />
-                  </div>
-                  <h3 className="text-xl font-bold text-[#FAF8F5]">
-                    3. Hub OS &amp; brand d&apos;água
-                  </h3>
-                  <p className="text-sm text-[#FAF8F5]/80 leading-relaxed">
-                    Nosso sistema operacional vivo: transforma um formulário norteador em{' '}
-                    <strong>Pasta Padronizada no Drive (`04_Clientes`)</strong>,{' '}
-                    <strong>Planilha Mestra de Governança</strong>,{' '}
-                    <strong>Card Visual de Cores no Slides</strong>,{' '}
-                    <strong>BrandKit-Prompt</strong> e <strong>Card no ClickUp</strong> em segundos!
-                  </p>
-                </div>
-
-                <div className="space-y-2.5 pt-2">
-                  <button
-                    onClick={() => handleUnlockLayer2('card_hub_os_ver_case_star')}
-                    className="w-full py-2.5 px-4 rounded-xl bg-[#2D1B36] hover:bg-[#3A2346] border border-[#D4AF37]/60 text-[#FAF8F5] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
-                  >
-                    <span>Ver Case STAR do Hub OS (Antes &amp; Depois)</span>
-                    <ArrowRight className="w-4 h-4 text-[#D4AF37]" />
-                  </button>
-                  <a
-                    href={HUB_CONFIG.links.formGuiaNorteador}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() =>
-                      trackEvent({
-                        action: 'click_vitrine_hub_os_form',
-                        category: 'targeted_showcase',
-                        label: 'experimentar_form_norteador',
-                      })
-                    }
-                    className="w-full py-2 px-4 rounded-xl bg-white/5 hover:bg-white/10 text-[#FAF8F5]/85 text-xs flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>Experimentar o Guia Norteador 360º</span>
-                    <ExternalLink className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* DOBRA 4: AMAZÔ IA CONVERSACIONAL NA LP COM MEMÓRIA SALVA */}
-        <section id="amazo-chat" className="py-14 sm:py-20 border-b border-white/10">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="text-center max-w-3xl mx-auto space-y-3">
-              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#00A67E]/15 border border-[#00A67E]/40 text-xs text-[#00A67E] font-semibold">
-                <Bot className="w-4 h-4" />
-                <span>IA Conversacional com Memória Persistente &amp; Fonte de Verdade RAG v3.0</span>
-              </div>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#FAF8F5]">
-                Converse agora com a Amazô, nossa IA Guia
-              </h2>
-              <p className="text-sm sm:text-base text-[#FAF8F5]/75">
-                Tire suas dúvidas rapidamente sobre o que fazemos, valores, prazos ou como podemos
-                ajudar seu negócio. Sua conversa fica salva para você não perder nada!
-              </p>
-            </div>
-
-            <div className="rounded-2xl bg-[#2D1B36]/75 border border-[#D4AF37]/35 shadow-2xl overflow-hidden">
-              <div className="px-5 py-4 bg-gradient-to-r from-[#2D1B36] via-[#1B4D3E]/80 to-[#2D1B36] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={HUB_CONFIG.media.amazoAvatar}
-                    alt="Avatar da Amazô.guia"
-                    className="w-11 h-11 rounded-xl object-cover border border-[#D4AF37]"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = HUB_CONFIG.media.logoTransp;
-                    }}
-                  />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-bold text-base text-[#FAF8F5]">Amazô · Guia do Hub</h3>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#00A67E]/25 text-[#00A67E] text-[11px] font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[#00A67E] animate-pulse" />
-                        Memória Ativa
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#FAF8F5]/75">
-                      Alimentada pela Fonte de Verdade Oficial · Salva no navegador &amp; Planilha Mestra
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowVisitorForm(!showVisitorForm)}
-                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-[#E6C687] font-medium transition-colors flex items-center gap-1.5"
-                  >
-                    <User className="w-3.5 h-3.5" />
-                    <span>
-                      {visitorInfo.name
-                        ? `Olá, ${visitorInfo.name.split(' ')[0]}`
-                        : 'Identificar meu contato'}
-                    </span>
-                  </button>
-                  <button
-                    onClick={handleClearChatMemory}
-                    title="Limpar memória da conversa neste navegador"
-                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[#FAF8F5]/60 hover:text-[#FAF8F5] transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              {showVisitorForm && (
-                <div className="px-5 py-3.5 bg-black/30 border-b border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <input
-                    type="text"
-                    placeholder="Seu nome ou nome do negócio"
-                    value={visitorInfo.name}
-                    onChange={(e) => setVisitorInfo({ ...visitorInfo, name: e.target.value })}
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#160F1D] border border-white/15 text-xs sm:text-sm text-[#FAF8F5] focus:outline-none focus:border-[#D4AF37]"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Seu WhatsApp ou E-mail (opcional)"
-                    value={visitorInfo.contact}
-                    onChange={(e) => setVisitorInfo({ ...visitorInfo, contact: e.target.value })}
-                    className="flex-1 px-3.5 py-2 rounded-xl bg-[#160F1D] border border-white/15 text-xs sm:text-sm text-[#FAF8F5] focus:outline-none focus:border-[#D4AF37]"
-                  />
-                  <button
-                    onClick={() => {
-                      setShowVisitorForm(false);
-                      persistMemoryToGoogleSheets(
-                        `[Visitante identificou contato: ${visitorInfo.name} - ${visitorInfo.contact}]`,
-                        'Contato registrado na memória da Amazô',
-                        'Identificação de Lead no Chat'
-                      );
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[#00A67E] text-[#160F1D] font-bold text-xs sm:text-sm hover:bg-[#00A67E]/90 transition-colors"
-                  >
-                    Salvar na Memória
-                  </button>
-                </div>
-              )}
-
-              <div className="px-5 py-3 bg-[#160F1D]/60 border-b border-white/10">
-                <p className="text-[11px] uppercase tracking-wider text-[#FAF8F5]/60 mb-2">
-                  Perguntas rápidas (clique para perguntar à Amazô):
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {AMAZO_KNOWLEDGE_BASE.map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => handleAskAmazo(item.questionLabel, item.id)}
-                      className="px-3 py-1.5 rounded-xl bg-[#2D1B36] hover:bg-[#D4AF37]/20 border border-[#D4AF37]/30 text-xs text-[#FAF8F5] transition-colors text-left"
-                    >
-                      {item.questionLabel}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                ref={chatContainerRef}
-                className="p-5 max-h-96 overflow-y-auto space-y-4 bg-[#160F1D]/40"
-              >
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
-                    <div
-                      className={`max-w-[85%] sm:max-w-[75%] rounded-2xl p-4 space-y-2.5 ${
-                        msg.sender === 'user'
-                          ? 'bg-[#1B4D3E] text-[#FAF8F5] rounded-br-sm border border-[#00A67E]/30'
-                          : 'bg-[#2D1B36] text-[#FAF8F5] rounded-bl-sm border border-[#D4AF37]/25'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-4 text-[11px] text-[#FAF8F5]/60">
-                        <span className="font-semibold text-[#D4AF37]">
-                          {msg.sender === 'user'
-                            ? visitorInfo.name || 'Você'
-                            : 'Amazô · Fonte de Verdade RAG'}
-                        </span>
-                        <span>{msg.timestamp}</span>
-                      </div>
-
-                      <div className="text-xs sm:text-sm leading-relaxed whitespace-pre-line">
-                        {msg.text}
-                      </div>
-
-                      {msg.ctaLink && (
-                        <div className="pt-1">
-                          <a
-                            href={msg.ctaLink.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={() =>
-                              trackEvent({
-                                action: 'amazo_chat_cta_click',
-                                category: 'conversion',
-                                label: msg.ctaLink?.label,
-                              })
-                            }
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E6C687] text-[#160F1D] font-bold text-xs transition-colors"
-                          >
-                            <span>{msg.ctaLink.label}</span>
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  handleAskAmazo(chatInput);
-                }}
-                className="p-4 bg-[#160F1D] border-t border-white/10 flex items-center gap-3"
-              >
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Digite sua pergunta para a Amazô (ex: Como funciona o brand d'água? Quais os preços?)..."
-                  className="flex-1 px-4 py-3 rounded-xl bg-[#2D1B36]/70 border border-white/15 text-xs sm:text-sm text-[#FAF8F5] placeholder-[#FAF8F5]/45 focus:outline-none focus:border-[#00A67E]"
-                />
-                <button
-                  type="submit"
-                  className="px-5 py-3 rounded-xl bg-[#00A67E] hover:bg-[#00A67E]/90 text-[#160F1D] font-bold text-xs sm:text-sm flex items-center gap-2 transition-colors"
-                >
-                  <span>Enviar</span>
-                  <Send className="w-4 h-4" />
-                </button>
-              </form>
-
-              <div className="px-5 py-2.5 bg-black/40 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#FAF8F5]/60">
-                <span>
-                  🔒 Memória salva com segurança no seu navegador (`localStorage`) e integrada à
-                  Planilha Mestra do Hub.
-                </span>
-                <span>
-                  {syncStatus === 'saving' && '⏳ Sincronizando memória...'}
-                  {syncStatus === 'saved' && '✅ Histórico salvo na memória da Amazô'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ════════════════════════════════════════════════════════════════════════
-            PORTAL DE TRANSIÇÃO: ENCONTRODAGUA.COM -> HUB.ENCONTRODAGUA.COM
-        ════════════════════════════════════════════════════════════════════════ */}
-        <section className="py-12 sm:py-16 bg-gradient-to-b from-[#160F1D] to-[#2D1B36]/70 border-b border-[#D4AF37]/30">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/40 text-xs text-[#E6C687] font-semibold">
-              <BarChart3 className="w-4 h-4 text-[#D4AF37]" />
-              <span>
-                {isHubSubdomain
-                  ? 'Você está em hub.encontrodagua.com · Catálogo Completo & Cases STAR Ativos'
-                  : 'De encontrodagua.com para hub.encontrodagua.com · Vitrine para Leads Qualificados'}
-              </span>
-            </div>
-
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#FAF8F5]">
-              Conheça tudo o que oferecemos no Hub: Módulos A, B, C e D, Preços Transparentes e
-              Nossa Prova Social no Método STAR
-            </h2>
-
-            <p className="text-sm sm:text-base text-[#FAF8F5]/80 max-w-2xl mx-auto">
-              Enquanto <strong>encontrodagua.com</strong> é a nossa porta de entrada leve (conectada
-              ao Google Meu Negócio), em <strong>hub.encontrodagua.com</strong> abrimos todos os
-              detalhes do que oferecemos, valores e os Cases STAR validados em nós mesmos.
-            </p>
-
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
-              <button
-                onClick={() =>
-                  isLayer2Unlocked
-                    ? setIsLayer2Unlocked(false)
-                    : handleUnlockLayer2('portal_principal_camada_2')
-                }
-                className="px-7 py-4 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#E6C687] hover:opacity-95 text-[#160F1D] font-extrabold text-sm sm:text-base shadow-xl shadow-[#D4AF37]/20 flex items-center gap-2.5 transition-all"
-              >
-                <Layers className="w-5 h-5" />
-                <span>
-                  {isLayer2Unlocked
-                    ? 'Ocultar Detalhes do Hub (Modo Porta de Entrada)'
-                    : 'Abrir Vitrine do Hub (Módulos, Preços & Cases STAR)'}
-                </span>
-                {isLayer2Unlocked ? (
-                  <ChevronUp className="w-5 h-5" />
-                ) : (
-                  <ChevronDown className="w-5 h-5" />
-                )}
-              </button>
-
-              {hostname === 'encontrodagua.com' && (
-                <a
-                  href="https://hub.encontrodagua.com"
-                  onClick={() =>
-                    trackEvent({
-                      action: 'redirect_to_hub_subdomain',
-                      category: 'conversion_funnel',
-                      label: 'encontrodagua_to_hub_subdomain',
-                    })
-                  }
-                  className="px-5 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/15 text-xs sm:text-sm text-[#FAF8F5] font-semibold flex items-center gap-2 transition-colors"
-                >
-                  <span>Ir direto para hub.encontrodagua.com</span>
-                  <ExternalLink className="w-4 h-4 text-[#D4AF37]" />
-                </a>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* ════════════════════════════════════════════════════════════════════════
-            CAMADA 2 (`hub.encontrodagua.com`) — O QUE OFERECEMOS COM O HUB + CASES STAR
-        ════════════════════════════════════════════════════════════════════════ */}
-        {isLayer2Unlocked && (
-          <div ref={layer2Ref} className="animate-in fade-in duration-300">
-            {/* CAMADA 2.1: TABELA TRANSPARENTE DOS 4 MÓDULOS DE SOLUÇÃO & 3 MODALIDADES */}
-            <section className="py-16 sm:py-20 border-b border-white/10 bg-[#1B1224]">
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-12">
-                <div className="text-center max-w-3xl mx-auto space-y-3">
-                  <span className="text-xs uppercase tracking-widest text-[#D4AF37] font-semibold">
-                    hub.encontrodagua.com · Catálogo Oficial v3.0
-                  </span>
-                  <h2 className="text-2xl sm:text-4xl font-bold text-[#FAF8F5]">
-                    O que oferecemos no Hub: 4 Módulos Práticos e 3 Formas de Caminharmos Juntos
-                  </h2>
-                  <p className="text-sm sm:text-base text-[#FAF8F5]/75">
-                    Você pode contratar uma entrega pontual ou combinar módulos conforme o momento do
-                    seu negócio.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Módulo A */}
-                  <div className="rounded-2xl bg-[#2D1B36]/70 border border-[#D4AF37]/30 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <Palette className="w-6 h-6 text-[#D4AF37]" />
-                      <h3 className="text-lg font-bold text-[#FAF8F5]">
-                        Módulo A — `brand d&apos;água` &amp; Presença Digital
-                      </h3>
-                    </div>
-                    <ul className="space-y-2 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <li>
-                        • <strong>Cartão Digital Link d&apos;Água + QR Code Dinâmico:</strong>{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 80</span> (essencial) ou{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 197</span> (completo)
-                      </li>
-                      <li>
-                        • <strong>Kit Identidade `brand d&apos;água` + BrandKit-Prompt Mestre:</strong>{' '}
-                        Card Visual de Cores no Slides + Prompt para Google Pics/Canva + 5 Figurinhas
-                        WhatsApp por <span className="text-[#00A67E] font-bold">R$ 390</span>
-                      </li>
-                      <li>
-                        • <strong>Landing Page Estratégica / Vitrine Digital:</strong> a partir de{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 690</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  {/* Módulo B */}
-                  <div className="rounded-2xl bg-[#2D1B36]/70 border border-[#00A67E]/30 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <Cpu className="w-6 h-6 text-[#00A67E]" />
-                      <h3 className="text-lg font-bold text-[#FAF8F5]">
-                        Módulo B — Processos, Rotina &amp; Automação Custo Zero
-                      </h3>
-                    </div>
-                    <ul className="space-y-2 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <li>
-                        • <strong>Sessão de Diagnóstico Express 360º + Mapa de Ação (1h30):</strong>{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 180</span> (abatido caso feche
-                        projeto!)
-                      </li>
-                      <li>
-                        • <strong>Orquestração Google Workspace + ClickUp + Planilha Mestra:</strong> a
-                        partir de <span className="text-[#00A67E] font-bold">R$ 680</span>
-                      </li>
-                      <li>
-                        • <strong>Estruturação de Funil Comercial no Kommo CRM:</strong> a partir de{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 890</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  {/* Módulo C */}
-                  <div className="rounded-2xl bg-[#2D1B36]/70 border border-[#00A67E]/30 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <Database className="w-6 h-6 text-[#00A67E]" />
-                      <h3 className="text-lg font-bold text-[#FAF8F5]">
-                        Módulo C — Dados Simples, WebApps &amp; Power BI
-                      </h3>
-                    </div>
-                    <ul className="space-y-2 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <li>
-                        • <strong>Modelagem de Planilha Mestra Inteligente + Pesquisa STAR:</strong> a
-                        partir de <span className="text-[#00A67E] font-bold">R$ 490</span>
-                      </li>
-                      <li>
-                        • <strong>WebApp Operacional Simples em Streamlit (Vendas/Caixa):</strong> a
-                        partir de <span className="text-[#00A67E] font-bold">R$ 890</span>
-                      </li>
-                      <li>
-                        • <strong>Dashboard Executivo em Power BI:</strong> sob medida conforme fontes
-                        de dados.
-                      </li>
-                    </ul>
-                  </div>
-
-                  {/* Módulo D */}
-                  <div className="rounded-2xl bg-[#2D1B36]/70 border border-[#D4AF37]/30 p-6 space-y-4">
-                    <div className="flex items-center gap-3">
-                      <Sparkles className="w-6 h-6 text-[#D4AF37]" />
-                      <h3 className="text-lg font-bold text-[#FAF8F5]">
-                        Módulo D — Fonte de Verdade RAG &amp; Agentes de IA 24/7
-                      </h3>
-                    </div>
-                    <ul className="space-y-2 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <li>
-                        • <strong>Construção da Fonte de Verdade RAG do seu Negócio:</strong> documentos
-                        auditados para usar no ChatGPT, Claude, Gemini e NotebookLM a partir de{' '}
-                        <span className="text-[#00A67E] font-bold">R$ 490</span>
-                      </li>
-                      <li>
-                        • <strong>Assistente de IA Conversacional 24/7 (Site ou WhatsApp):</strong> a
-                        partir de <span className="text-[#00A67E] font-bold">R$ 80/mês</span> + setup de
-                        implementação.
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-
-                {/* As 3 Modalidades + Política Afirmativa */}
-                <div className="rounded-2xl bg-gradient-to-r from-[#2D1B36] via-[#1B4D3E]/60 to-[#2D1B36] border border-[#D4AF37]/40 p-6 sm:p-8 space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <div>
-                      <h4 className="font-bold text-[#D4AF37] text-base mb-1">
-                        🎓 1. Modalidade Ensinar (Mentoria)
-                      </h4>
-                      <p className="text-xs sm:text-sm text-[#FAF8F5]/85">
-                        Ensinamos passo a passo você ou sua equipe a usar IA, organizar dados e criar
-                        suas próprias artes e automações com autonomia total.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-[#00A67E] text-base mb-1">
-                        🤝 2. Modalidade Juntos (Co-piloto)
-                      </h4>
-                      <p className="text-xs sm:text-sm text-[#FAF8F5]/85">
-                        Construímos a 4 mãos: nós montamos a arquitetura técnica e você participa da
-                        personalização para aprender fazendo.
-                      </p>
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-[#E6C687] text-base mb-1">
-                        🚀 3. Modalidade Full Service
-                      </h4>
-                      <p className="text-xs sm:text-sm text-[#FAF8F5]/85">
-                        Entregamos tudo pronto e configurado no seu e-mail oficial, com treinamento em
-                        vídeo e <strong>Bônus do Cartão Digital Link d&apos;Água</strong>!
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="pt-4 border-t border-white/15 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                    <div className="space-y-1 max-w-3xl">
-                      <span className="text-xs font-bold text-[#00A67E] uppercase tracking-wider">
-                        🌍 Compromisso com as 17 ODS da ONU &amp; Política Afirmativa na Amazônia
-                      </span>
-                      <p className="text-xs sm:text-sm text-[#FAF8F5]/85">
-                        Iniciativas comunitárias, povos tradicionais/ribeirinhos, indígenas,
-                        quilombolas, pessoas pretas, mães/pais solo, neurodivergentes, PcD, LGBTQIAPN+ e
-                        ONGs contam com condições especiais e bolsa social (até 60%, avaliada
-                        diretamente pela Fundadora).
-                      </p>
-                    </div>
-                    <a
-                      href={HUB_CONFIG.links.formGuiaNorteador}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() =>
-                        trackEvent({
-                          action: 'cta_guia_norteador_click',
-                          category: 'conversion',
-                          label: 'layer2_pricing_footer',
-                        })
-                      }
-                      className="px-5 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E6C687] text-[#160F1D] font-bold text-xs sm:text-sm whitespace-nowrap transition-colors"
-                    >
-                      Solicitar Proposta no Guia 360º
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* CAMADA 2.2: CASES REAIS NO MÉTODO STAR */}
-            <section className="py-16 sm:py-20 border-b border-white/10 bg-[#160F1D]">
-              <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-12">
-                <div className="text-center max-w-3xl mx-auto space-y-3">
-                  <span className="text-xs uppercase tracking-widest text-[#00A67E] font-semibold">
-                    Prova Social Verificada · Método STAR
-                  </span>
-                  <h2 className="text-2xl sm:text-4xl font-bold text-[#FAF8F5]">
-                    Cases Validados Primeiro em Nós Mesmos e Premiados Internacionalmente
-                  </h2>
-                  <p className="text-sm sm:text-base text-[#FAF8F5]/75">
-                    Cada projeto abaixo segue o método <strong>STAR (Situação, Tarefa, Ação e Resultado)</strong> com evidências reais e auditáveis.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                  {/* CASE STAR #1 */}
-                  <div className="rounded-2xl bg-[#2D1B36]/80 border-2 border-[#D4AF37]/50 p-6 sm:p-7 space-y-4 shadow-xl">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#D4AF37]/20 text-[#E6C687] text-xs font-bold">
-                        ⭐ Case STAR #1 · Nosso Próprio Laboratório (Cliente Zero)
-                      </span>
-                      <span className="text-xs text-[#00A67E] font-semibold">Em Produção</span>
-                    </div>
-
-                    <h3 className="text-xl font-bold text-[#FAF8F5]">
-                      Orquestrador Hub OS + Planilha Mestra Viva + `brand d&apos;água`
-                    </h3>
-
-                    <div className="space-y-2.5 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <p>
-                        <strong className="text-[#D4AF37]">• Situação:</strong> Desde a transição de
-                        carreira da fundadora Lídi Moura para tecnologia com Dados, IA e Automação,
-                        estruturar o diagnóstico, o BrandKit, a Fonte de Verdade RAG e a proposta de
-                        cada cliente levava semanas de trabalho manual espalhado em várias ferramentas.
-                      </p>
-                      <p>
-                        <strong className="text-[#D4AF37]">• Tarefa:</strong> Unificar toda a jornada em
-                        uma esteira automatizada custo R$ 0,00 com governança de dados real.
-                      </p>
-                      <p>
-                        <strong className="text-[#D4AF37]">• Ação:</strong> Construímos o{' '}
-                        <strong>Orquestrador Hub OS em Google Apps Script</strong> conectado aos
-                        Formulários Norteadores, à pasta padronizada <code>04_Clientes</code> no Google
-                        Drive (com as 5 subpastas do <code>_TEMPLATE_PASTA_CLIENTE</code>), ao{' '}
-                        <strong>Card Visual de Cores no Google Slides</strong>, à{' '}
-                        <strong>Planilha Mestra Viva no Google Sheets</strong> e à API REST do{' '}
-                        <strong>ClickUp</strong>.
-                      </p>
-                      <p className="p-3 rounded-xl bg-[#1B4D3E]/40 border border-[#00A67E]/40">
-                        <strong className="text-[#00A67E]">• Resultado (Métrica STAR):</strong> O que
-                        antes levou meses de planejamento manual agora gera em{' '}
-                        <strong>menos de 15 segundos</strong> toda a infraestrutura documental, visual
-                        (Card de Cores + BrandKit-Prompt) e de gestão do cliente, com sincronização
-                        bidirecional pela Planilha Mestra!
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* CASE STAR #2 */}
-                  <div className="rounded-2xl bg-[#2D1B36]/80 border border-white/15 p-6 sm:p-7 space-y-4 shadow-xl">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#00A67E]/20 text-[#00A67E] text-xs font-bold">
-                        🏆 Case STAR #2 · Liderança Técnica Internacional (Oracle + Alura + NoCountry)
-                      </span>
-                      <span className="text-xs text-[#D4AF37] font-semibold">1º e 2º Lugar</span>
-                    </div>
-
-                    <h3 className="text-xl font-bold text-[#FAF8F5]">
-                      1º Lugar Hackathon ONE G9 (PowerPolis) &amp; 2º Lugar ONE G10 (Mentoria Tech)
-                    </h3>
-
-                    <div className="space-y-2.5 text-xs sm:text-sm text-[#FAF8F5]/85">
-                      <p>
-                        <strong className="text-[#D4AF37]">• Situação:</strong> Competições
-                        internacionais de tecnologia exigindo soluções funcionais de Ciência de Dados,
-                        Engenharia de Prompt, Cloud (OCI) e aplicações web em equipes multidisciplinares.
-                      </p>
-                      <p>
-                        <strong className="text-[#D4AF37]">• Tarefa &amp; Ação:</strong> No{' '}
-                        <strong>Hackathon G9</strong>, modelagem preditiva em Python, API REST e deploy
-                        na Oracle Cloud (OCI). No <strong>Hackathon G10 (Equipe 26)</strong>, criação da
-                        plataforma <strong>Mentoria Tech Trilíngue (PT/EN/ES)</strong> com IA para
-                        empregabilidade jovem e produção do vídeo pitch no Google Vids. No{' '}
-                        <strong>Challenge G11 (Taranis Black)</strong>, diagnóstico executivo com Dados,
-                        IA e People Analytics.
-                      </p>
-                      <p className="p-3 rounded-xl bg-[#1B4D3E]/40 border border-[#00A67E]/40">
-                        <strong className="text-[#00A67E]">• Resultado (Métrica STAR):</strong>{' '}
-                        <strong>Pódio duplo consecutivo (1º Lugar no G9 e 2º Lugar no G10)</strong>,
-                        dupla certificação oficial Oracle Cloud (OCI Foundations &amp; OCI AI
-                        Foundations) e convite de ONG internacional para submissão do projeto a edital
-                        de financiamento!
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* CASE STAR #3 */}
-                  <div className="rounded-2xl bg-[#2D1B36]/80 border border-white/15 p-6 sm:p-7 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#00A67E]/20 text-[#00A67E] text-xs font-bold">
-                        🟢 Case STAR #3 · Produtos Próprios em Produção
-                      </span>
-                      <span className="text-xs text-[#00A67E] font-semibold">100% Ativos</span>
-                    </div>
-
-                    <h3 className="text-xl font-bold text-[#FAF8F5]">
-                      Plataforma Link d&apos;Água (`link.encontrodagua.com`) &amp; Amazô.guia RAG
-                    </h3>
-
-                    <p className="text-xs sm:text-sm text-[#FAF8F5]/85 leading-relaxed">
-                      <strong>Situação &amp; Ação:</strong> Pequenos negócios e profissionais perdiam
-                      oportunidades por não terem uma vitrine digital unificada nem atendimento
-                      inteligente baseado em fatos reais. Desenvolvemos o <strong>Link d&apos;Água</strong> (React + Supabase + QR Code dinâmico) e o agente <strong>Amazô.guia</strong> com base RAG auditada em Markdown/CSV.
-                    </p>
-                    <p className="text-xs sm:text-sm text-[#00A67E] font-medium">
-                      • Resultado: Cartões digitais em produção atendendo negócios e comunidades reais,
-                      combinados com IA conversacional de custo zero e zero alucinação.
-                    </p>
-                  </div>
-
-                  {/* CASE STAR #4 */}
-                  <div className="rounded-2xl bg-[#2D1B36]/80 border border-white/15 p-6 sm:p-7 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="px-3 py-1 rounded-full bg-[#D4AF37]/20 text-[#E6C687] text-xs font-bold">
-                        🛠️ Case STAR #4 · Impacto Local &amp; Voluntariado Técnico
-                      </span>
-                      <span className="text-xs text-[#E6C687] font-semibold">Manaus-AM</span>
-                    </div>
-
-                    <h3 className="text-xl font-bold text-[#FAF8F5]">
-                      WebApps Operacionais em Streamlit, Varejo Local &amp; Comunidade Power BI Manaus
-                    </h3>
-
-                    <p className="text-xs sm:text-sm text-[#FAF8F5]/85 leading-relaxed">
-                      <strong>Situação &amp; Ação:</strong> Pequenos comércios locais (como café
-                      familiar e tabacaria/varejo em Manaus) precisavam sair do controle em papel e
-                      estruturar sua identidade visual e vendas diárias. Criamos interface simples em
-                      Streamlit para lançamento diário de caixa com relatório mensal em 1 clique,
-                      aplicamos a esteira <strong>brand d&apos;água</strong> e atuamos no voluntariado
-                      técnico da <strong>Comunidade Power BI Manaus</strong>.
-                    </p>
-                    <p className="text-xs sm:text-sm text-[#00A67E] font-medium">
-                      • Resultado: Tecnologia acessível aplicada na ponta, democratizando Dados, BI e
-                      Design na Amazônia.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {/* CHAMADA FINAL (3 PASSOS SIMPLES PARA COMEÇAR) */}
-        <section className="py-14 sm:py-20 bg-[#160F1D]">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 text-center space-y-8">
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#FAF8F5]">
-              Como começamos a construir a sua solução em 3 passos simples?
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
-              <div className="rounded-2xl bg-[#2D1B36]/50 border border-white/10 p-5 space-y-2">
-                <span className="text-xs font-bold text-[#D4AF37]">PASSO 1</span>
-                <h3 className="font-bold text-base text-[#FAF8F5]">
-                  Preencha o Guia Norteador 360º
-                </h3>
-                <p className="text-xs sm:text-sm text-[#FAF8F5]/75">
-                  Nosso formulário inteligente tem exemplos práticos em cada pergunta e ajuda você a
-                  clarear seu plano de negócio e suas cores do <code>brand d&apos;água</code>.
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2D1B36]/50 border border-white/10 p-5 space-y-2">
-                <span className="text-xs font-bold text-[#00A67E]">PASSO 2</span>
-                <h3 className="font-bold text-base text-[#FAF8F5]">
-                  Mágica do Orquestrador Hub OS
-                </h3>
-                <p className="text-xs sm:text-sm text-[#FAF8F5]/75">
-                  Em segundos, nosso sistema cria sua pasta exclusiva, pinta seu Card Visual de Cores,
-                  estrutura sua Fonte de Verdade RAG e gera o pré-diagnóstico no ClickUp.
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-[#2D1B36]/50 border border-white/10 p-5 space-y-2">
-                <span className="text-xs font-bold text-[#E6C687]">PASSO 3</span>
-                <h3 className="font-bold text-base text-[#FAF8F5]">
-                  Encontro de Diagnóstico &amp; Ação
-                </h3>
-                <p className="text-xs sm:text-sm text-[#FAF8F5]/75">
-                  Conversamos pelo Google Meet ou WhatsApp para alinhar a sua Métrica de Sucesso STAR e
-                  iniciar a implementação na modalidade ideal para o seu bolso.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-4 pt-4">
-              <a
-                href={HUB_CONFIG.links.formGuiaNorteador}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent({
-                    action: 'cta_guia_norteador_click',
-                    category: 'conversion',
-                    label: 'footer_primary',
-                  })
-                }
-                className="px-6 py-3.5 rounded-xl bg-[#00A67E] hover:bg-[#00A67E]/90 text-[#160F1D] font-bold text-sm sm:text-base flex items-center gap-2 shadow-lg shadow-[#00A67E]/20 transition-all"
-              >
-                <FileText className="w-4 h-4" />
-                <span>Abrir Guia Norteador 360º</span>
-              </a>
-
-              <a
-                href={HUB_CONFIG.links.agendaGoogleMeet}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent({
-                    action: 'cta_google_meet_click',
-                    category: 'conversion',
-                    label: 'footer_calendar',
-                  })
-                }
-                className="px-6 py-3.5 rounded-xl bg-[#2D1B36] hover:bg-[#382244] border border-[#D4AF37]/50 text-[#FAF8F5] font-semibold text-sm sm:text-base flex items-center gap-2 transition-all"
-              >
-                <Calendar className="w-4 h-4 text-[#D4AF37]" />
-                <span>Agendar no Google Meet</span>
-              </a>
-
-              <a
-                href={HUB_CONFIG.links.whatsappBusiness}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() =>
-                  trackEvent({
-                    action: 'cta_whatsapp_click',
-                    category: 'conversion',
-                    label: 'footer_whatsapp',
-                  })
-                }
-                className="px-6 py-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-[#FAF8F5] font-semibold text-sm sm:text-base flex items-center gap-2 transition-all"
-              >
-                <MessageCircle className="w-4 h-4 text-[#00A67E]" />
-                <span>Falar no WhatsApp</span>
-              </a>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      {/* FOOTER EDITORIAL LIMPO COM DADOS NAP (NAME, ADDRESS, PHONE) PARA O GOOGLE MEU NEGÓCIO */}
-      <footer className="border-t border-white/10 bg-[#110B17] py-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-6 text-xs text-[#FAF8F5]/65">
-          <div className="flex items-center gap-3">
-            <Droplets className="w-5 h-5 text-[#D4AF37]" />
-            <div>
-              <p className="font-semibold text-[#FAF8F5]">
-                Encontro d&apos;água - hub digital · Fundadora: Lídi Moura
-              </p>
-              <p>&ldquo;Reflorestando o digital tornando a tecnologia acessível e sustentável.&rdquo;</p>
-              <p className="text-[11px] text-[#FAF8F5]/50 mt-0.5">
-                Manaus, AM — Brasil · WhatsApp Business: +55 (41) 99255-7600 · encontrodaguahub@gmail.com
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4">
-            <a
-              href="https://encontrodagua.com"
-              className="hover:text-[#00A67E] transition-colors"
-            >
-              encontrodagua.com
-            </a>
-            <a
-              href="https://hub.encontrodagua.com"
-              className="hover:text-[#D4AF37] transition-colors"
-            >
-              hub.encontrodagua.com
-            </a>
-            <a
-              href={HUB_CONFIG.links.cartaoLinkDagua}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-[#D4AF37] transition-colors"
-            >
-              Cartão Link d&apos;Água
-            </a>
-            <a
-              href={HUB_CONFIG.links.linkedinFounder}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-[#D4AF37] transition-colors"
-            >
-              LinkedIn
-            </a>
-            <a
-              href={HUB_CONFIG.links.githubOrg}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-[#D4AF37] transition-colors"
-            >
-              GitHub Org
-            </a>
-          </div>
-        </div>
-      </footer>
-
-      {/* MODAL DE VÍDEO DEMO */}
-      {activeVideoModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setActiveVideoModal(null)}
-        >
-          <div
-            className="relative w-full max-w-3xl rounded-2xl bg-[#160F1D] border border-[#D4AF37]/40 overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-3.5 bg-[#2D1B36] flex items-center justify-between border-b border-white/10">
-              <span className="text-xs sm:text-sm font-bold text-[#FAF8F5] flex items-center gap-2">
-                <Play className="w-4 h-4 text-[#D4AF37]" />
-                Demonstração Real — Encontro d&apos;água - hub digital
-              </span>
-              <button
-                onClick={() => setActiveVideoModal(null)}
-                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs text-[#FAF8F5]"
-              >
-                Fechar ✕
-              </button>
-            </div>
-            <div className="aspect-video bg-black flex items-center justify-center">
-              <video
-                src={activeVideoModal}
-                controls
-                autoPlay
-                className="w-full h-full object-contain"
-              >
-                Seu navegador não suporta a reprodução de vídeo.
-              </video>
-            </div>
-          </div>
+          ))}
         </div>
       )}
     </div>
   );
-};
+}
 
-export default LandingPage;
+export default function LandingPage() {
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { t, language, setLanguage } = useTranslation();
+  const isEn = language === 'en';
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [activeTeamIndex, setActiveTeamIndex] = useState(0);
+  const [isApplicationModalOpen, setIsApplicationModalOpen] = useState(false);
+  const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
+  const [prefilledInterest, setPrefilledInterest] = useState<string | undefined>(undefined);
+  const [isAgenteIAExpanded, setIsAgenteIAExpanded] = useState(false);
+
+  // Helper: abrir LeadCaptureModal pré-configurado para Agente IA
+  const openAgenteIAModal = () => {
+    setPrefilledInterest('agente_ia_80');
+    setIsLeadModalOpen(true);
+  };
+
+  const TEAM_MEMBERS = [
+    {
+      id: 'lidi',
+      name: "Lidi Moura",
+      role: isEn
+        ? "Data, AI & Automation Analyst · Certified Kommo Partner · OCI & OCI AI Foundations Associate"
+        : "Analista de Dados, IA e Automação · Parceira Certificada Kommo · OCI & OCI AI Foundations Associate",
+      type: "human",
+      image: "/profile.png",
+      color: "border-amber-500 text-amber-400",
+      linkedin: "https://linkedin.com/in/lidimoura",
+      github: "https://github.com/lidimoura",
+      portfolio: "https://link.encontrodagua.com/r/portifolio-lidimoura",
+      pitch: isEn
+        ? "Data, AI & Automation Analyst with a background in Psychology and 10+ years in Customer Success. Certified Kommo CRM Partner, Oracle Cloud Certified (OCI & OCI AI Foundations Associate), and Power BI Certified (Bradesco Foundation). Completed Data Science at G9/ONE — serving as Technical Lead of the 1st-place winning team at the G9 NoCountry Hackathon — and member of the G10 AI for Tech and G11 AI for Business programs at ONE (Oracle Next Education + Alura)."
+        : "Analista de Dados, IA e Automação com formação em Psicologia e +10 anos em Customer Success. Parceira Certificada Kommo CRM, certificada Oracle Cloud (OCI & OCI AI Foundations Associate) e Power BI (Fundação Bradesco). Concluiu Data Science no G9/ONE — onde foi Líder Técnica da equipe campeã (1º lugar) do Hackathon G9 NoCountry — e integra os programas G10 IA for Tech e G11 IA for Business do ONE (Oracle Next Education + Alura).",
+      badges: isEn
+        ? [
+            "📊 Data, AI & Automation Analyst",
+            "🤝 Certified Kommo CRM Partner",
+            "☁️ OCI & OCI AI Foundations Associate",
+            "📈 Power BI (Bradesco Foundation)",
+            "🏆 1st Place G9 NoCountry Hackathon (Tech Lead · Data Science)",
+            "🚀 ONE: G9 Data Science · G10 AI for Tech · G11 AI for Business"
+          ]
+        : [
+            "📊 Analista de Dados, IA & Automação",
+            "🤝 Parceira Certificada Kommo CRM",
+            "☁️ OCI & OCI AI Foundations Associate",
+            "📈 Power BI (Fundação Bradesco)",
+            "🏆 1º Lugar Hackathon G9 NoCountry (Líder Técnica · Data Science)",
+            "🚀 ONE: G9 Data Science · G10 IA for Tech · G11 IA for Business"
+          ]
+    },
+    {
+      id: 'precy',
+      name: "Precy",
+      role: t('techLeadRole'),
+      type: "ai",
+      image: "",
+      emoji: "🤖",
+      color: "border-blue-500 text-blue-400",
+      pitch: t('precyPitch')
+    },
+    {
+      id: 'jury',
+      name: "Jury",
+      role: t('csRole'),
+      type: "ai",
+      image: "",
+      emoji: "⚖️",
+      color: "border-fuchsia-500 text-fuchsia-400",
+      pitch: t('juryPitch')
+    },
+    {
+      id: 'antigravity',
+      name: "Antigravity",
+      role: t('devRole'),
+      type: "ai",
+      image: "/logos/logo-light.png",
+      color: "border-purple-500 text-purple-400",
+      pitch: t('antigravityPitch')
+    }
+  ];
+
+  // Prompt Lab State
+  const [idea, setIdea] = useState('');
+  const [isOptimizing, setIsOptimizing] = useState(false);
+  const [optimizedResult, setOptimizedResult] = useState<string | null>(null);
+  const [copySuccess, setCopySuccess] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [testResponse, setTestResponse] = useState<string | null>(null);
+
+  // CRM Simulator Interactive State
+  const [showAIInsight, setShowAIInsight] = useState(true);
+  const [cardMoved, setCardMoved] = useState(false);
+
+  // AMAZÔ.GUIA G10 — Redireciona diretamente para a versão atualizada do G10
+  useEffect(() => { document.querySelector('typebot-bubble')?.remove(); }, []);
+  const openAmazoChat = () => {
+    window.open(AMAZO_G10_URL, '_blank', 'noopener,noreferrer');
+  };
+
+  // Test Prompt with correct API config
+  const handleTestPrompt = async () => {
+    if (!optimizedResult) return;
+    setIsTesting(true);
+    setTestResponse(null);
+
+    try {
+      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+      if (!apiKey) throw new Error('API Key do Gemini não configurada');
+
+      const genAI = new GoogleGenerativeAI(apiKey);
+
+      // Use same model as handleOptimize (gemini-2.5-flash-lite)
+      let model;
+      try {
+        model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+      } catch {
+        model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      }
+
+      const result = await model.generateContent(optimizedResult);
+      const response = await result.response;
+      const text = response.text().trim();
+
+      setTestResponse(text);
+    } catch (error) {
+      console.error('Erro ao testar prompt:', error);
+      setTestResponse('❌ Erro ao testar. Verifique sua conexão.');
+    } finally {
+      setIsTesting(false);
+    }
+  };
+
+  // OLD openAmazoChat - REMOVED
+  const OLD_openAmazoChat_REMOVED = () => {
+    if (typeof window !== 'undefined' && (window as any).Typebot) {
+      (window as any).Typebot.open();
+    } else {
+      const bubble = document.querySelector('typebot-bubble');
+      const shadow = bubble?.shadowRoot;
+      const button = shadow?.querySelector('.button-container');
+      if (button instanceof HTMLElement) {
+        button.click();
+      } else {
+        console.warn('Typebot not found. Make sure the Typebot script is loaded.');
+      }
+    }
+  };
+
+  const handleOptimize = async () => {
+    if (!idea.trim()) return;
+    setIsOptimizing(true);
+    setOptimizedResult(null);
+    setTestResponse(null);
+
+    try {
+      const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+      if (!apiKey) {
+        throw new Error('API Key do Gemini não configurada');
+      }
+
+      const genAI = new GoogleGenerativeAI(apiKey);
+
+      // Try gemini-2.5-flash-lite first, fallback to gemini-1.5-flash (same as internal PromptLab)
+      let model;
+      try {
+        model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash-lite' });
+      } catch {
+        model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+      }
+
+      const systemPrompt = `Atue como um Engenheiro de Prompt Sênior especializado em otimização de prompts para LLMs.
+
+Sua missão é transformar ideias brutas em prompts estruturados, detalhados e prontos para obter o melhor resultado de uma LLM.
+
+REGRAS DE OTIMIZAÇÃO:
+1. Seja específico e detalhado
+2. Defina claramente o papel/persona que a IA deve assumir
+3. Especifique o formato de saída desejado
+4. Inclua exemplos quando relevante
+5. Adicione restrições e requisitos importantes
+6. Use linguagem clara e objetiva
+7. Estruture o prompt em seções quando necessário
+
+FORMATO DE SAÍDA:
+Retorne APENAS o prompt otimizado, sem explicações adicionais ou meta-comentários.
+O prompt deve estar pronto para ser copiado e colado diretamente em uma LLM.
+
+IDEIA BRUTA DO USUÁRIO:
+${idea}
+
+Agora, gere o prompt perfeito:`;
+
+      const result = await model.generateContent(systemPrompt);
+      const response = await result.response;
+      const text = response.text().trim();
+
+      setOptimizedResult(text);
+    } catch (error) {
+      console.error('Erro ao otimizar prompt:', error);
+      setOptimizedResult('❌ Erro ao otimizar. Verifique sua conexão ou tente novamente.');
+    } finally {
+      setIsOptimizing(false);
+    }
+  };
+
+
+
+  // Gallery Projects State
+  const [galleryProjects, setGalleryProjects] = useState<any[]>([]);
+  const [loadingGallery, setLoadingGallery] = useState(true);
+  const galleryRef = useRef<HTMLDivElement>(null);
+
+  // Fetch real gallery projects
+  useEffect(() => {
+    const fetchGalleryProjects = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('qr_codes')
+          .select('*')
+          .eq('in_gallery', true)
+          .order('created_at', { ascending: false })
+          .limit(10); // Show up to 10 projects
+
+        if (!error && data) {
+          setGalleryProjects(data);
+        }
+      } catch (error) {
+        console.error('Error fetching gallery:', error);
+      } finally {
+        setLoadingGallery(false);
+      }
+    };
+
+    fetchGalleryProjects();
+  }, []);
+
+  // Gallery scroll functions
+  const scrollGallery = (direction: 'left' | 'right') => {
+    if (galleryRef.current) {
+      const scrollAmount = 300;
+      galleryRef.current.scrollBy({
+        left: direction === 'left' ? -scrollAmount : scrollAmount,
+        behavior: 'smooth'
+      });
+    }
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-[#02040a] text-white font-sans overflow-x-hidden relative">
+      <style>{`@keyframes floatRiver { 0% { transform: scale(1.0); } 50% { transform: scale(1.05); } 100% { transform: scale(1.0); } } .river-animation { animation: floatRiver 25s infinite ease-in-out alternate; }`}</style>
+
+      {/* PARALLAX BG */}
+      <div className="fixed inset-0 w-full h-full z-0 pointer-events-none">
+        <div className="w-full h-full bg-cover bg-center river-animation" style={{ backgroundImage: "url('/hero-bg.jpg')" }} />
+        <div className="absolute inset-0 bg-black/50" />
+      </div>
+
+      {/* HEADER */}
+      <header className="fixed w-full z-50 top-0 py-4 px-6 bg-black/60 backdrop-blur-md border-b border-white/5">
+        <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigate('/')}>
+            <img
+              src="/logos/logo-transp.png"
+              alt="Encontro d'Água"
+              className="h-10 object-contain"
+            />
+          </div>
+
+          {/* Desktop Navigation */}
+          <div className="hidden md:flex items-center gap-8">
+            <a href="#solucoes" className="text-slate-200 hover:text-amber-400 text-sm font-medium">{t('solutions')}</a>
+            <a href="#servicos" className="text-slate-200 hover:text-amber-400 text-sm font-medium">{language === 'en' ? 'Solutions & Kommo' : 'Soluções & Kommo'}</a>
+            <a href="#showcase" className="text-slate-200 hover:text-amber-400 text-sm font-medium">{t('gallery')}</a>
+            <a href="#sobre" className="text-slate-200 hover:text-amber-400 text-sm font-medium">{t('aboutUs')}</a>
+
+            {/* Language Selector */}
+            <button
+              onClick={() => setLanguage(language === 'en' ? 'pt' : 'en')}
+              className="p-2 text-slate-200 hover:text-amber-400 transition-all active:scale-95"
+              title={language === 'en' ? 'Mudar para Português' : 'Switch to English'}
+            >
+              <span className="text-base leading-none">{language === 'en' ? '🇺🇸' : '🇧🇷'}</span>
+            </button>
+
+            {user ? (
+              <button onClick={() => navigate('/dashboard')} className="px-6 py-2.5 bg-fuchsia-900 rounded-full text-sm font-bold">{t('dashboard')}</button>
+            ) : (
+              <div className="flex gap-4">
+                <button onClick={() => navigate('/login')} className="text-white text-sm font-bold">{t('login')}</button>
+                <a href={HUB_CALENDAR_URL} target="_blank" rel="noopener noreferrer" className="px-6 py-2 bg-amber-500 text-black rounded-full text-sm font-bold hover:bg-amber-400 shadow-lg">{t('becomeClient')}</a>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile Hamburger Button */}
+          <button
+            onClick={() => setIsMenuOpen(!isMenuOpen)}
+            className="md:hidden p-2 text-white hover:text-amber-400 transition-colors"
+            aria-label="Menu"
+          >
+            {isMenuOpen ? <X size={24} /> : <Menu size={24} />}
+          </button>
+        </div>
+
+        {/* Mobile Menu Overlay */}
+        {isMenuOpen && (
+          <>
+            {/* Backdrop */}
+            <div
+              className="fixed inset-0 bg-black/80 backdrop-blur-sm md:hidden z-[9998]"
+              onClick={() => setIsMenuOpen(false)}
+            />
+
+            {/* Menu Panel - Unified for all screen sizes */}
+            <div className="fixed top-0 right-0 h-full w-[280px] bg-[#02040a] border-l border-white/10 z-[9999] animate-slide-in-right shadow-2xl">
+              <div className="flex flex-col h-full p-6">
+                {/* Close Button */}
+                <button
+                  onClick={() => setIsMenuOpen(false)}
+                  className="self-end p-2 text-white hover:text-amber-400 transition-colors mb-8"
+                >
+                  <X size={24} />
+                </button>
+
+                <nav className="flex flex-col gap-6">
+                  <a
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); setIsMenuOpen(false); navigate('/'); }}
+                    className="text-white hover:text-amber-400 text-lg font-medium transition-colors"
+                  >
+                    {t('home')}
+                  </a>
+                  <a
+                    href="#solucoes"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="text-white hover:text-amber-400 text-lg font-medium transition-colors"
+                  >
+                    {t('solutions')}
+                  </a>
+                  <a
+                    href="#servicos"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="text-white hover:text-amber-400 text-lg font-medium transition-colors"
+                  >
+                    {language === 'en' ? 'Solutions & Kommo' : 'Soluções & Kommo'}
+                  </a>
+                  <a
+                    href="#showcase"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="text-white hover:text-amber-400 text-lg font-medium transition-colors"
+                  >
+                    {t('gallery')}
+                  </a>
+                  <a
+                    href="#sobre"
+                    onClick={() => setIsMenuOpen(false)}
+                    className="text-white hover:text-amber-400 text-lg font-medium transition-colors"
+                  >
+                    {t('aboutUs')}
+                  </a>
+
+                  <div className="border-t border-white/10 my-4" />
+
+                  {/* Mobile Language Selector */}
+                  <div className="flex items-center justify-between text-white px-2">
+                    <span className="text-sm font-medium">{t('language') || 'Idioma / Language'}</span>
+                    <button
+                      onClick={() => setLanguage(language === 'en' ? 'pt' : 'en')}
+                      className="p-2 bg-white/5 rounded-lg hover:bg-white/10 transition-colors"
+                      title={language === 'en' ? 'Mudar para Português' : 'Switch to English'}
+                    >
+                      <span className="text-xl leading-none">{language === 'en' ? '🇺🇸' : '🇧🇷'}</span>
+                    </button>
+                  </div>
+
+                  <div className="border-t border-white/10 my-4" />
+
+                  {user ? (
+                    <button
+                      onClick={() => { setIsMenuOpen(false); navigate('/dashboard'); }}
+                      className="w-full px-6 py-3 bg-fuchsia-900 hover:bg-fuchsia-800 rounded-full text-sm font-bold transition-colors"
+                    >
+                      {t('dashboard')}
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => { setIsMenuOpen(false); navigate('/login'); }}
+                        className="w-full px-6 py-3 bg-slate-800 hover:bg-slate-700 rounded-full text-sm font-bold transition-colors"
+                      >
+                        {t('enter')}
+                      </button>
+                      <button
+                        onClick={() => { setIsMenuOpen(false); window.open(HUB_CALENDAR_URL, '_blank'); }}
+                        className="w-full px-6 py-3 bg-amber-500 hover:bg-amber-400 text-black rounded-full text-sm font-bold transition-colors shadow-lg"
+                      >
+                        {t('becomeClient')}
+                      </button>
+                    </>
+                  )}
+                </nav>
+              </div>
+            </div>
+          </>
+        )}
+      </header>
+
+      {/* Add animation styles */}
+      <style>{`
+        @keyframes slide-in-right {
+          from {
+            transform: translateX(100%);
+            opacity: 0;
+          }
+          to {
+            transform: translateX(0);
+            opacity: 1;
+          }
+        }
+        .animate-slide-in-right {
+          animation: slide-in-right 0.3s ease-out;
+        }
+      `}</style>
+
+      {/* CONTENT WRAPPER */}
+      <div className="relative z-10 w-full">
+
+        {/* HERO */}
+        <section className="min-h-[90vh] flex flex-col justify-center items-center px-6 text-center pt-20">
+          <div className="max-w-5xl mx-auto space-y-8 animate-fade-in-up flex flex-col items-center">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-xs font-bold uppercase tracking-widest text-amber-400 shadow-xl">
+              {t('landingBadge')}
+            </div>
+            <h1 className="text-5xl md:text-8xl font-extrabold tracking-tight text-white leading-tight drop-shadow-2xl">
+              {t('accessibleTech')} <br /><span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-fuchsia-500">{t('accessibleTechHighlight')}</span>
+            </h1>
+            <p className="text-xl md:text-2xl text-white font-medium max-w-3xl mx-auto drop-shadow-xl">
+              {t('heroSubtitleLanding')}
+            </p>
+            <div className="pt-10 w-full flex justify-center">
+              <button onClick={() => document.getElementById('manifesto')?.scrollIntoView({ behavior: 'smooth' })} className="animate-bounce flex flex-col items-center gap-2 text-white hover:text-amber-400">
+                <span className="text-xs uppercase tracking-widest font-bold">{t('knowHub')}</span>
+                <ArrowRight className="w-6 h-6 rotate-90 text-amber-500" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        {/* ========== B. NOSSAS SOLUÇÕES ========== */}
+
+        {/* INTRO: Nossas Soluções */}
+        <section id="solucoes" className="py-16 px-6 bg-[#02040a] text-center">
+          <div className="max-w-4xl mx-auto">
+            <h2 className="text-4xl md:text-5xl font-bold text-white mb-6">
+              {t('ourSolutions')}
+            </h2>
+            <p className="text-lg text-slate-300 leading-relaxed mb-4">
+              {t('solutionsDesc')}
+            </p>
+          </div>
+        </section>
+
+        {/* ════════════════════════════════════════════════════ */}
+        {/* SEGMENTAÇÃO: Removida na V5.3 (Agora no Showcase)  */}
+        {/* ════════════════════════════════════════════════════ */}
+        {/* IcebergDetails movido para o card da Lidi na seção Team */}
+
+        {/* ══════════════════════════════════════════════ */}
+        {/* 🔥 OFERTA DE LANÇAMENTO — Agente de IA R$80 (V4.4)             */}
+        {/* ══════════════════════════════════════════════ */}
+        {!isAgenteIAExpanded ? (
+          <section className="py-8 px-6 bg-gradient-to-r from-[#0f0c0b] to-[#1a100a] border-y border-[#b07f59]/20 text-center cursor-pointer hover:bg-[#1a100a] transition-colors" onClick={() => setIsAgenteIAExpanded(true)}>
+            <div className="max-w-3xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+              <div className="flex items-center gap-4 text-left">
+                <div className="w-12 h-12 bg-amber-500/10 rounded-full flex items-center justify-center flex-shrink-0">
+                  <Bot className="w-6 h-6 text-amber-500" />
+                </div>
+                <div>
+                  <h3 className="text-xl font-bold text-white flex items-center gap-2">{isEn ? 'AI Agent (GPTMaker + Kommo)' : 'Agente de IA (GPTMaker + Kommo)'} <span className="bg-amber-500/20 text-amber-400 text-[10px] px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">{isEn ? 'Launch' : 'Lançamento'}</span></h3>
+                  <p className="text-slate-400 text-sm">{isEn ? 'Intelligent customer service with your data, catalog, and business rules structured by a specialist.' : 'Atendimento inteligente com seus dados, catálogo e regras de negócio estruturados por especialista.'}</p>
+                </div>
+              </div>
+              <button className="px-6 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 rounded-xl font-bold text-sm transition-colors whitespace-nowrap flex items-center gap-2">
+                {isEn ? 'View Details (From R$ 80/mo + setup)' : 'Ver Detalhes (A partir de R$ 80/mês + implementação)'} <ChevronDown className="w-4 h-4" />
+              </button>
+            </div>
+          </section>
+        ) : (
+        <section
+          id="sec-agente-ia-launch"
+          aria-labelledby="agente-ia-heading"
+          className="py-20 px-6 bg-gradient-to-br from-[#0f0c0b] via-[#2d1b2e] to-[#4a2e21] border-y border-[#b07f59]/20 relative overflow-hidden"
+        >
+          <div className="absolute top-4 right-4 z-20">
+            <button onClick={() => setIsAgenteIAExpanded(false)} className="p-3 bg-black/40 hover:bg-black/60 border border-white/10 rounded-full text-slate-300 transition-colors backdrop-blur-md">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          {/* Glow de fundo */}
+          <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-purple-900/10 rounded-full blur-3xl pointer-events-none" />
+          <div className="absolute bottom-0 right-0 w-64 h-64 bg-[#b07f59]/10 rounded-full blur-2xl pointer-events-none" />
+
+          <div className="max-w-5xl mx-auto relative z-10">
+
+            {/* Badge de urgência */}
+            <div className="flex justify-center mb-6">
+              <span className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-400 text-xs font-black uppercase tracking-widest animate-pulse">
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                {isEn ? '🔥 Launch Offer — Limited Spots' : '🔥 Oferta de Lançamento — Vagas Limitadas'}
+              </span>
+            </div>
+
+            {/* Content grid */}
+            <div className="flex flex-col lg:flex-row items-center gap-14">
+
+              {/* Left: Copy */}
+              <div className="flex-1 text-center lg:text-left">
+                <h2
+                  id="agente-ia-heading"
+                  className="text-4xl md:text-5xl font-black text-white mb-4 leading-tight"
+                >
+                  {isEn ? 'Your own' : 'Seu próprio'}<br />
+                  <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">
+                    {isEn ? '24/7 AI Agent' : 'Agente de IA 24/7'}
+                  </span>
+                </h2>
+                <p className="text-slate-300 text-lg mb-2 leading-relaxed">
+                  {isEn ? (
+                    <>
+                      Just like <strong className="text-amber-400">Amazô</strong> — structured in <strong className="text-white">GPTMaker</strong> and integrated with <strong className="text-white">Kommo CRM</strong>, trained with your business's real voice and data to serve and qualify leads on WhatsApp and Instagram. Don't have your documents, catalog, or business rules ready? We organize and structure your entire knowledge base from scratch.
+                    </>
+                  ) : (
+                    <>
+                      Igual à <strong className="text-amber-400">Amazô</strong> — estruturado no <strong className="text-white">GPTMaker</strong> e integrado ao <strong className="text-white">Kommo CRM</strong>, treinado com a voz e os dados reais do seu negócio para atender e qualificar leads no WhatsApp e Instagram.
+                      Não tem seus documentos, catálogo ou regras de negócio prontos? Nós organizamos e estruturamos toda a sua base de conhecimento do zero.
+                    </>
+                  )}
+                </p>
+                <p className="text-slate-500 text-sm mb-8">
+                  {isEn ? (
+                    <>By <strong className="text-white text-base">Lídi Moura</strong> — Data, AI & Automation Analyst · Kommo Certified Partner · OCI, OCI AI Foundations Associate & Power BI Certified (Fundação Bradesco) · G9 NoCountry Hackathon Champion (Tech Lead) · ONE G9, G10 & G11.</>
+                  ) : (
+                    <>Por <strong className="text-white text-base">Lídi Moura</strong> — Analista de Dados, IA e Automação · Parceira Certificada Kommo · Certificada OCI, OCI AI Foundations Associate & Power BI (Fundação Bradesco) · Campeã Hackathon G9 NoCountry (Líder Técnica) · ONE G9, G10 & G11.</>
+                  )}
+                </p>
+
+                {/* Feature checklist */}
+                <ul className="space-y-3 mb-10 text-left">
+                  {(isEn
+                    ? [
+                        { icon: '💬', text: 'Smart WhatsApp & Instagram customer service powered by GPTMaker + Kommo CRM' },
+                        { icon: '🗂️', text: 'Complete data organization: documents, business rules, catalog & FAQ (if not ready, we structure it)' },
+                        { icon: '🤖', text: 'Configured with your brand identity and tone of voice' },
+                        { icon: '🗣️', text: 'Qualifies leads and routes them automatically to your CRM' },
+                        { icon: '📊', text: 'Conversion reports and service history' },
+                        { icon: '📋', text: 'Satisfaction surveys + Power BI for data intelligence' },
+                        { icon: '🫴', text: 'Lead qualification + personalized onboarding' },
+                      ]
+                    : [
+                        { icon: '💬', text: 'Atendimento inteligente no WhatsApp e Instagram com GPTMaker + Kommo CRM' },
+                        { icon: '🗂️', text: 'Organização completa dos seus dados: documentos, regras de negócio, catálogo e FAQ (se não tiver pronto, nós estruturamos)' },
+                        { icon: '🤖', text: 'Configurado com a identidade e tom do seu negócio' },
+                        { icon: '🗣️', text: 'Qualifica leads e encaminha para o CRM automaticamente' },
+                        { icon: '📊', text: 'Relatórios de conversão e histórico de atendimentos' },
+                        { icon: '📋', text: 'Pesquisa de satisfação + Power BI para inteligência de dados' },
+                        { icon: '🫴', text: 'Qualificação de leads + onboarding personalizado' },
+                      ]
+                  ).map(({ icon, text }) => (
+                    <li key={text} className="flex items-start gap-3 text-sm text-slate-300">
+                      <span className="text-base flex-shrink-0">{icon}</span>
+                      {text}
+                    </li>
+                  ))}
+                </ul>
+
+                {/* CTA Buttons */}
+                <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
+                  <button
+                    id="btn-agente-ia-launch"
+                    onClick={() => window.open('https://wa.me/5541992557600?text=Ol%C3%A1%20L%C3%ADdi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Se%C3%A7%C3%A3o%20Agente%20IA%5D%20Quero%20contratar%20meu%20Agente%20de%20IA%20%28a%20partir%20de%20R%24%2080%2Fm%C3%AAs%20%2B%20implementa%C3%A7%C3%A3o%29%20com%20GPTMaker%20e%20Kommo.', '_blank')}
+                    className="group relative px-8 py-4 bg-teal-500 hover:bg-teal-400 text-[#02040a] font-black rounded-2xl transition-all shadow-2xl shadow-teal-500/30 hover:shadow-teal-500/50 hover:-translate-y-0.5 active:scale-[0.98] flex items-center justify-center gap-2 text-lg"
+                  >
+                    {isEn ? 'Get my AI Agent' : 'Quero meu Agente IA'}
+                    <span className="ml-1 bg-black/20 rounded-lg px-2 py-0.5 text-xs font-black">
+                      {isEn ? 'from R$ 80/mo + setup' : 'a partir de R$ 80/mês + implementação'}
+                    </span>
+                  </button>
+                  <GoogleCalendarButton
+                    label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                    color="#8E24AA"
+                  />
+                </div>
+              </div>
+
+              {/* Right: Mockup Card */}
+              <div className="flex-shrink-0 w-full max-w-sm">
+                <div className="relative">
+                  <div className="absolute -inset-4 bg-amber-500/10 rounded-3xl blur-xl" />
+                  <div className="relative bg-gradient-to-br from-[#1a0a00] to-[#0a0500] border border-amber-500/30 rounded-3xl p-7 shadow-2xl">
+
+                    {/* Bot avatar */}
+                    <div className="flex items-center gap-4 mb-6">
+                      <div className="w-14 h-14 rounded-2xl bg-[#0f0c0b] border border-white/10 flex items-center justify-center shadow-lg overflow-hidden p-2">
+                        <img src="/logos/logo-light.png" alt="Hub AI" className="w-full h-full object-contain filter drop-shadow-[0_0_8px_rgba(200,147,58,0.4)]" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-white">{isEn ? 'AI Agent' : 'Agente de IA'}</p>
+                        <p className="text-xs text-amber-400 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+                          {isEn ? '24/7 Active Service' : 'Atendimento Contínuo'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Chat mockup */}
+                    <div className="space-y-3 mb-6">
+                      <div className="bg-white/5 rounded-2xl rounded-tl-none px-4 py-3 text-sm text-slate-300 max-w-[85%]">
+                        {isEn ? 'Hi! I can help you with information about our services 😊' : 'Olá! Posso ajudar com informações sobre nossos serviços 😊'}
+                      </div>
+                      <div className="bg-amber-500/15 border border-amber-500/20 rounded-2xl rounded-tr-none px-4 py-3 text-sm text-amber-200 max-w-[85%] ml-auto text-right">
+                        {isEn ? 'How does the implementation work for my business?' : 'Como funciona a implementação para o meu negócio?'}
+                      </div>
+                      <div className="bg-white/5 rounded-2xl rounded-tl-none px-4 py-3 text-sm text-slate-300 max-w-[85%]">
+                        {isEn
+                          ? 'We structure your documents, catalog, and business rules and configure your Agent in GPTMaker + Kommo. Shall I book your diagnostic? 📅'
+                          : 'Estruturamos seus documentos, catálogo e regras de negócio e configuramos seu Agente no GPTMaker + Kommo. Posso agendar seu diagnóstico? 📅'}
+                      </div>
+                    </div>
+
+                    {/* Price badge */}
+                    <div className="border-t border-amber-500/20 pt-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-slate-500 text-xs">{isEn ? 'AI Agent Plan' : 'Plano Agente IA'}</p>
+                          <p className="text-white font-black text-lg">
+                            {isEn ? 'From R$ 80' : 'A partir de R$ 80'}
+                            <span className="text-xs font-normal text-slate-400">{isEn ? '/mo + setup' : '/mês + implementação'}</span>
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => window.open('https://wa.me/5541992557600?text=Ol%C3%A1%20L%C3%ADdi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Card%20Agente%20IA%5D%20Quero%20contratar%20meu%20Agente%20de%20IA%20%28a%20partir%20de%20R%24%2080%2Fm%C3%AAs%20%2B%20implementa%C3%A7%C3%A3o%29%20com%20GPTMaker%20e%20Kommo.', '_blank')}
+                          className="px-4 py-2 bg-amber-500 text-black rounded-xl text-xs font-black hover:bg-amber-400 transition-colors"
+                        >
+                          {isEn ? 'Hire Now' : 'Contratar'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+            </div>{/* /grid */}
+
+            {/* Social proof micro-line */}
+            <p className="text-center text-slate-600 text-xs mt-12">
+              {isEn
+                ? '✓ No lock-in · ✓ Cancel anytime · ✓ Human support via WhatsApp'
+                : '✓ Sem fidelidade · ✓ Cancele quando quiser · ✓ Suporte humano via WhatsApp'}
+            </p>
+          </div>
+        </section>
+        )}
+
+        {/* ────────────────────────────────────────────────── */}
+        {/* SOLUÇÃO #1 — LINK D'ÁGUA (DESTAQUE PRINCIPAL)     */}
+        {/* ────────────────────────────────────────────────── */}
+        <section className="py-20 px-6 bg-gradient-to-br from-[#02040a] via-[#05021a] to-[#02040a] border-y border-teal-500/10">
+          <div className="max-w-6xl mx-auto">
+            <div className="flex flex-col lg:flex-row items-center gap-16">
+              {/* Left: copy */}
+              <div className="flex-1 text-center lg:text-left">
+                <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-teal-500/10 border border-teal-500/30 text-teal-300 text-xs font-black uppercase tracking-wider mb-6">
+                  <Globe className="w-3 h-3" /> {t('linkDaguaBadge')}
+                </div>
+                <h2 className="text-4xl md:text-6xl font-black text-white mb-6 leading-tight">
+                  {t('linkDaguaTitle')}
+                  <span className="block text-transparent bg-clip-text bg-gradient-to-r from-teal-400 to-cyan-400">
+                    {t('linkDaguaSubtitle')}
+                  </span>
+                </h2>
+                <p className="text-xl text-slate-300 mb-4 max-w-xl mx-auto lg:mx-0" dangerouslySetInnerHTML={{ __html: t('linkDaguaDesc') }} />
+                <ul className="space-y-3 mb-10">
+                  {[
+                    t('feat1'),
+                    t('feat2'),
+                    t('feat3'),
+                    t('feat4'),
+                    t('feat5'),
+                  ].map((item) => (
+                    <li key={item} className="flex items-start justify-center lg:justify-start gap-3 text-slate-300 text-sm">
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
+                  <a
+                    href="https://link.encontrodagua.com/vitrine"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-8 py-4 bg-gradient-to-r from-teal-500 to-cyan-500 text-black font-black rounded-2xl hover:from-teal-400 hover:to-cyan-400 transition-all shadow-2xl shadow-teal-500/30 text-center flex items-center justify-center gap-2 text-lg"
+                  >
+                    <Globe size={20} /> {t('viewShowcase')}
+                  </a>
+                  <button
+                    onClick={() => window.open('https://wa.me/5541992557600?text=Ol%C3%A1%20L%C3%ADdi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Se%C3%A7%C3%A3o%20Link%20d%27%C3%81gua%5D%20Quero%20solicitar%20meu%20cart%C3%A3o%20digital%20Link%20d%27%C3%81gua%20entregue%20pronto.', '_blank')}
+                    className="px-8 py-4 bg-white/5 border border-teal-500/30 text-teal-300 font-bold rounded-2xl hover:bg-white/10 transition-all text-center"
+                  >
+                    {t('getMine')}
+                  </button>
+                </div>
+              </div>
+
+              {/* Right: live preview card */}
+              <div className="flex-shrink-0 w-full max-w-xs">
+                <div className="relative">
+                  <div className="absolute -inset-4 bg-teal-500/10 rounded-3xl blur-xl" />
+                  <div className="relative bg-[#0a1a1a] border border-teal-500/20 rounded-3xl p-6 shadow-2xl">
+                    <div className="flex items-center gap-3 mb-6">
+                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-teal-400 to-cyan-600 flex items-center justify-center text-lg font-black text-black">L</div>
+                      <div>
+                        <p className="font-bold text-white text-sm">{t('linksTitle')}</p>
+                        <p className="text-xs text-teal-400">{t('linksSubtitle')}</p>
+                      </div>
+                    </div>
+                    {[t('link1'), t('link2'), t('link3'), t('link4')].map((link, index) => (
+                      <div key={link} className="flex items-center justify-between py-2.5 border-b border-white/5 last:border-0">
+                        <span className="text-sm text-slate-300">{link}</span>
+                        <ArrowRight size={14} className="text-teal-400" />
+                      </div>
+                    ))}
+                    <div className="mt-4 pt-4 border-t border-white/5 text-center">
+                      <p className="text-[10px] text-teal-500 font-mono">{t('linkStats')}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* VÍDEO LINK D'ÁGUA DEMO */}
+            <div className="w-full mt-16 max-w-4xl mx-auto relative rounded-[2rem] overflow-hidden border border-white/10 shadow-[0_0_50px_rgba(20,184,166,0.15)] bg-slate-900 aspect-video group">
+              <video
+                src="/assets/videos/link-dagua-demo.mp4"
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity"
+              ></video>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#02040a] via-transparent to-transparent opacity-80 pointer-events-none"></div>
+              <div className="absolute bottom-6 left-6 right-6 flex items-end justify-between pointer-events-none">
+                <div>
+                  <h3 className="text-white font-bold text-xl drop-shadow-lg">{isEn ? "Link d'Água Demo" : "Demo Link d'Água"}</h3>
+                  <p className="text-slate-300 text-sm">{isEn ? 'Experience Preview' : 'Preview da Experiência'}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* PROMPT LAB (INTERATIVO) - Solução #1 */}
+        <section className="py-20 px-6 bg-[#05020a] text-center">
+          <div className="max-w-4xl mx-auto">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-fuchsia-500/10 border border-fuchsia-500/30 text-fuchsia-400 text-xs font-bold uppercase tracking-wider mb-6"><Brain className="w-3 h-3" /> <span>{t('promptLabTag')}</span></div>
+            <h3 className="text-3xl font-bold text-white mb-4">{t('promptLabTitle')}</h3>
+            <p className="text-lg text-slate-300 mb-4">
+              {t('promptLabHeadline')} <span className="text-fuchsia-400 font-semibold">{t('promptLabHeadlineHighlight')}</span> {t('promptLabSub')}
+            </p>
+            <p className="text-slate-400 mb-8 max-w-2xl mx-auto">
+              {t('promptLabDesc')}
+            </p>
+
+            <div className="flex gap-2 mb-6 bg-slate-900/50 p-2 rounded-2xl border border-fuchsia-500/40 relative">
+              <input type="text" value={idea} onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleOptimize()} placeholder={t('inputPlaceholder')} className="flex-1 bg-transparent border-none px-4 py-3 text-white focus:ring-2 focus:ring-fuchsia-500 rounded-xl text-lg" />
+              <button onClick={handleOptimize} disabled={isOptimizing} className="bg-fuchsia-700 hover:bg-fuchsia-600 px-6 py-3 rounded-xl font-bold text-white disabled:opacity-50 flex items-center gap-2">
+                {isOptimizing ? t('optimizing') : <><Sparkles size={16} /> {language === 'en' ? 'Optimize' : 'Otimizar'}</>}
+              </button>
+            </div>
+
+            {optimizedResult && (
+              <div className="text-left bg-[#0f0518] border border-fuchsia-500/20 p-6 rounded-2xl shadow-xl animate-fade-in relative">
+                <pre className="font-mono text-sm text-slate-300 whitespace-pre-wrap mb-6 p-4 bg-black/30 rounded-lg">{optimizedResult}</pre>
+
+                {/* BOTÕES DE AÇÃO */}
+                <div className="flex flex-wrap justify-between items-center gap-4 pt-4 border-t border-white/10">
+                  <div className="flex gap-2">
+                    <button className="p-2 hover:bg-white/10 rounded-lg text-slate-400 hover:text-green-400"><ThumbsUp size={18} /></button>
+                    <button className="p-2 hover:bg-white/10 rounded-lg text-slate-400 hover:text-red-400"><ThumbsDown size={18} /></button>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => { navigator.clipboard.writeText(optimizedResult); setCopySuccess(true); setTimeout(() => setCopySuccess(false), 2000) }} className="text-white bg-slate-800 px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2">
+                      {copySuccess ? <CheckCircle size={16} className="text-green-400" /> : <Copy size={16} />} {t('copy')}
+                    </button>
+                    <button onClick={() => window.open('https://wa.me/5541992557600?text=Ol%C3%A1%20L%C3%ADdi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Prompt%20Lab%20Resultado%5D%20Testei%20o%20Prompt%20Lab%20do%20Hub%20e%20quero%20conversar%20sobre%20consultoria%20e%20agentes%20de%20IA.', '_blank')} className="bg-gradient-to-r from-fuchsia-600 to-fuchsia-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 shadow-lg shadow-fuchsia-500/30">
+                      <Sparkles size={16} /> {t('accessPro')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* RESULTADO DO TESTE */}
+                {testResponse && (
+                  <div className="mt-4 p-6 bg-gradient-to-br from-blue-900/30 to-cyan-900/20 border-2 border-blue-500/40 rounded-2xl animate-fade-in">
+                    <div className="flex items-center justify-between mb-3">
+                      <h4 className="text-lg font-bold text-blue-200 flex items-center gap-2">
+                        <Sparkles className="w-5 h-5" /> {t('aiResponse')}
+                      </h4>
+                      <button onClick={() => { navigator.clipboard.writeText(testResponse); }} className="text-blue-400 hover:text-blue-300 text-sm flex items-center gap-1">
+                        <Copy size={14} /> {t('copy')}
+                      </button>
+                    </div>
+                    <pre className="text-sm text-white whitespace-pre-wrap leading-relaxed bg-black/30 p-4 rounded-lg">{testResponse}</pre>
+                  </div>
+                )}
+
+                {/* BOTÃO TESTAR */}
+                {optimizedResult && !isTesting && (
+                  <button onClick={handleTestPrompt} className="w-full mt-4 px-6 py-3 bg-gradient-to-r from-blue-600 to-cyan-600 text-white rounded-xl font-bold hover:from-blue-500 hover:to-cyan-500 transition-all shadow-lg flex items-center justify-center gap-2">
+                    <Play size={18} /> {t('testPrompt')}
+                  </button>
+                )}
+                {isTesting && (
+                  <div className="w-full mt-4 px-6 py-3 bg-blue-900/30 text-blue-300 rounded-xl font-bold flex items-center justify-center gap-2">
+                    {t('testing')}
+                  </div>
+                )}
+              </div>
+            )}
+
+
+            <div className="mt-8 p-8 bg-gradient-to-br from-fuchsia-900/25 via-[#0d0718] to-purple-900/20 border border-fuchsia-500/30 rounded-3xl max-w-2xl mx-auto text-center shadow-2xl">
+              <span className="inline-block px-3 py-1 rounded-full bg-fuchsia-500/15 border border-fuchsia-500/30 text-fuchsia-400 text-xs font-bold uppercase tracking-widest mb-3">
+                {isEn ? '✨ Hub Strategic Courtesy' : '✨ Cortesia Estratégica do Hub'}
+              </span>
+              <h4 className="text-2xl font-extrabold text-white mb-2">
+                {isEn ? 'Experience the Hub Prompt Engineering' : 'Experimente a Engenharia de Prompts do Hub'}
+              </h4>
+              <p className="text-slate-300 text-sm mb-5 max-w-lg mx-auto leading-relaxed">
+                {isEn
+                  ? 'We provide this interactive lab as a courtesy so you can test in practice the prompt refinement standards we apply when building intelligent agents.'
+                  : 'Disponibilizamos este laboratório interativo como cortesia para você testar na prática o padrão e o refinamento de prompts que aplicamos na criação de agentes inteligentes.'}
+              </p>
+              <div className="mb-6">
+                <p className="text-slate-400 text-xs mb-2.5 font-medium">
+                  {isEn ? 'Tested and calibrated for multiple roles and contexts:' : 'Testado e calibrado para diversos papéis e contextos:'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {(isEn
+                    ? ['Software Engineer', 'Product Manager', 'Data Scientist', 'UI/UX Designer', 'Sales Specialist', 'Bot Architect', 'AI Trainer']
+                    : ['Engenheiro de Software', 'Product Manager', 'Cientista de Dados', 'Designer UI/UX', 'Especialista em Vendas', 'Arquiteto de Bots', 'Treinador de IA']
+                  ).map((role) => (
+                    <span key={role} className="bg-fuchsia-500/10 border border-fuchsia-500/25 text-fuchsia-300 text-xs font-medium px-2.5 py-1 rounded-lg">{role}</span>
+                  ))}
+                </div>
+              </div>
+
+              <a
+                href={isEn
+                  ? "https://wa.me/5541992557600?text=Hello%20Lidi%21%20%5BOrigin%3A%20Hub%20LP%20-%20Prompt%20Lab%5D%20I%20tested%20the%20Prompt%20Lab%20and%20want%20to%20talk%20about%20custom%20AI%20agents%20and%20automations."
+                  : "https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Prompt%20Lab%5D%20Testei%20o%20Prompt%20Lab%20do%20Hub%20e%20quero%20conversar%20sobre%20IA%20e%20automa%C3%A7%C3%B5es%20para%20o%20meu%20neg%C3%B3cio."}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-8 py-3.5 bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 rounded-xl font-bold text-white text-sm shadow-lg shadow-fuchsia-500/25 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
+              >
+                <Sparkles size={16} /> {isEn ? 'Get custom AI agents on WhatsApp →' : 'Quero agentes de IA sob medida no WhatsApp →'}
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* OLD QR SECTION REMOVED */}
+
+        {/* GALERIA DE CLIENTES DO HUB — oculta V5.5, reativar quando base real */}
+        {false && (<section id="showcase" className="py-20 px-6 bg-[#05020a] text-center">
+          <div className="max-w-6xl mx-auto">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold uppercase tracking-wider mb-6">
+              <Sparkles className="w-3 h-3" /> {t('galleryTag')}
+            </div>
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-4">{t('clientGallery')}</h2>
+            <p className="text-slate-400 mb-12 max-w-2xl mx-auto">
+              {t('clientGalleryDesc')}
+            </p>
+
+            {/* Horizontal Scroll Container with Navigation Arrows */}
+            <div className="relative -mx-4 px-4">
+              {/* Left Arrow - Desktop only */}
+              <button
+                onClick={() => scrollGallery('left')}
+                className="hidden md:flex absolute left-0 top-1/2 -translate-y-1/2 z-10 w-12 h-12 items-center justify-center bg-slate-900/80 hover:bg-slate-900 border border-white/10 rounded-full text-white transition-all shadow-xl hover:scale-110"
+                aria-label="Scroll left"
+              >
+                <ChevronLeft size={24} />
+              </button>
+
+              {/* Right Arrow - Desktop only */}
+              <button
+                onClick={() => scrollGallery('right')}
+                className="hidden md:flex absolute right-0 top-1/2 -translate-y-1/2 z-10 w-12 h-12 items-center justify-center bg-slate-900/80 hover:bg-slate-900 border border-white/10 rounded-full text-white transition-all shadow-xl hover:scale-110"
+                aria-label="Scroll right"
+              >
+                <ChevronRight size={24} />
+              </button>
+
+              <div ref={galleryRef} className="flex flex-row gap-6 overflow-x-auto pb-4 snap-x snap-mandatory scrollbar-hide">
+                {!loadingGallery && galleryProjects.length > 0 ? (
+                  // Real projects from database
+                  galleryProjects.map((project) => (
+                    <a
+                      key={project.id}
+                      href={`/#/v/${project.slug}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-shrink-0 w-[280px] bg-slate-900/50 border border-white/5 rounded-2xl p-6 hover:border-amber-500/50 transition snap-start cursor-pointer group"
+                    >
+                      <div className="w-36 h-36 mx-auto mb-4 bg-white rounded-2xl p-2.5 flex items-center justify-center group-hover:scale-105 transition-transform shadow-xl" style={{ boxShadow: `0 4px 24px 0 ${(project.color || '#1a1a2e')}44` }}>
+                        <QRCodeSVG
+                          value={`${window.location.origin}/#/v/${project.slug}`}
+                          size={116}
+                          level="M"
+                          fgColor="#111111"
+                          bgColor="#FFFFFF"
+                          imageSettings={project.qr_logo_url ? {
+                            src: project.qr_logo_url,
+                            width: 24,
+                            height: 24,
+                            excavate: true,
+                          } : undefined}
+                        />
+                      </div>
+                      <h3 className="font-bold text-white mb-1 group-hover:text-amber-400 transition-colors">{project.client_name}</h3>
+                      <p className="text-xs text-slate-400 mb-3">{project.project_type || 'Cartão Digital'}</p>
+                      <p className="text-xs text-slate-500 line-clamp-2">{project.description || project.page_title || 'QR Code personalizado'}</p>
+                    </a>
+                  ))
+                ) : (
+                  // Fallback mockups when no real data
+                  <>
+                    {[
+                      { name: 'Dra. Ana Silva', type: 'Advogada • Direito da Família', desc: 'Cartão Digital com links para WhatsApp, Instagram e agendamento', slug: 'ana-silva', color: '#0ea5e9' },
+                      { name: 'Restaurante Amazônia', type: 'Gastronomia Regional', desc: 'QR Code no cardápio para pedidos direto no WhatsApp', slug: 'restaurante-amazonia', color: '#f59e0b' },
+                      { name: 'João Consultor', type: 'Consultoria de Negócios', desc: 'Link único para portfólio e redes sociais', slug: 'joao-consultor', color: '#a855f7' },
+                    ].map((mock) => (
+                      <div key={mock.slug} className="flex-shrink-0 w-[280px] bg-slate-900/50 border border-white/5 rounded-2xl p-6 hover:border-amber-500/50 transition snap-start">
+                        <div className="w-36 h-36 mx-auto mb-4 bg-white rounded-2xl p-2.5 flex items-center justify-center shadow-xl" style={{ boxShadow: `0 4px 24px 0 ${mock.color}44` }}>
+                          <QRCodeSVG
+                            value={`https://link.encontrodagua.com/${mock.slug}`}
+                            size={116}
+                            level="M"
+                            fgColor="#111111"
+                            bgColor="#FFFFFF"
+                          />
+                        </div>
+                        <h3 className="font-bold text-white mb-1">{mock.name}</h3>
+                        <p className="text-xs text-slate-400 mb-3">{mock.type}</p>
+                        <p className="text-xs text-slate-500">{mock.desc}</p>
+                      </div>
+                    ))}
+                  </>
+                )}
+              </div>
+
+              {/* Scroll Indicator */}
+              <div className="text-center mt-2">
+                <p className="text-xs text-slate-500">{t('swipeToSee')}</p>
+              </div>
+            </div>
+
+            <style>{`
+              .scrollbar-hide::-webkit-scrollbar {
+                display: none;
+              }
+              .scrollbar-hide {
+                -ms-overflow-style: none;
+                scrollbar-width: none;
+              }
+            `}</style>
+
+            <div className="mt-8 text-sm text-slate-500">
+              {t('wantToAppear')}
+            </div>
+          </div>
+        </section>)} {/* fim gallery oculta */}
+
+        {/* AMAZÔ IA BLOCK REMOVED AS CHAT BUBBLE IS ACTIVE */}
+
+        {/* CRM NATIVO - Solução #4 */}
+        <CRMSimulator onCTAClick={() => setIsApplicationModalOpen(true)} />
+
+        {/* ── CTA PROVADÁGUA — inserido após demo CRM V5.6 ── */}
+        <section className="py-16 px-6 bg-[#02040a]">
+          <div className="max-w-3xl mx-auto">
+            <div className="relative overflow-hidden rounded-3xl border border-purple-500/20 bg-gradient-to-br from-purple-900/20 via-[#02040a] to-amber-900/10 p-10 text-center shadow-2xl">
+              {/* Glows */}
+              <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
+              <div className="absolute -bottom-16 right-0 w-60 h-60 bg-amber-600/8 rounded-full blur-3xl pointer-events-none" />
+
+              <div className="relative z-10">
+                <span className="inline-block px-3 py-1 rounded-full bg-purple-500/15 border border-purple-500/25 text-purple-400 text-xs font-bold uppercase tracking-widest mb-4">
+                  🌊 Prova d'Água Kommo CRM — {language === 'en' ? 'Guided Free Trial' : 'Teste Grátis Guiado'}
+                </span>
+                <h2 className="text-2xl md:text-3xl font-extrabold text-white mb-3 leading-tight">
+                  {language === 'en'
+                    ? 'Your New Prova d\'Água: Try Kommo CRM with our guided setup'
+                    : 'Sua Prova d\'Água de Gestão: Experimente o Kommo CRM na prática'}
+                </h2>
+                <p className="text-slate-400 text-sm mb-6 max-w-xl mx-auto">
+                  {language === 'en'
+                    ? 'As a Certified Kommo Partner and Data Analyst, we help you test Kommo CRM with your own business rules, catalog, WhatsApp, and GPTMaker AI Agent.'
+                    : 'Como Parceira Certificada Kommo e Analista de Dados, liberamos o teste gratuito do Kommo CRM acompanhado de orientação inicial para você ver na prática como organizar seus dados, catálogo, WhatsApp e Agente de IA (GPTMaker) em um único funil comercial.'}
+                </p>
+                  <a
+                  id="lp-cta-provadagua"
+                  href="https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%2C%20quero%20solicitar%20minha%20Prova%20d%27%C3%81gua%20%28Teste%20Gr%C3%A1tis%20do%20Kommo%20CRM%29%20com%20orienta%C3%A7%C3%A3o%20do%20Hub."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-8 py-4 rounded-full bg-gradient-to-r from-purple-700 to-purple-500 hover:from-purple-600 hover:to-purple-400 text-white font-extrabold text-base shadow-lg shadow-purple-500/30 transition-all active:scale-[0.98] hover:-translate-y-0.5"
+                >
+                  {language === 'en'
+                    ? 'Request Kommo Free Trial on WhatsApp →'
+                    : 'Solicitar Teste Grátis do Kommo no WhatsApp →'}
+                </a>
+                <div className="mt-5 flex justify-center">
+                  <GoogleCalendarButton
+                    label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                    color="#8E24AA"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ══════════════════════════════════════════════════════════════════════
+            SOLUÇÕES, DADOS ESTRUTURADOS E PACOTES KOMMO (USD) — ENCONTRO D'ÁGUA HUB
+            ══════════════════════════════════════════════════════════════════════ */}
+        <section id="servicos" className="py-24 px-6 bg-[#04020a] relative border-t border-white/5">
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[400px] bg-purple-600/5 rounded-full blur-[140px] pointer-events-none" />
+
+          <div className="max-w-6xl mx-auto relative z-10">
+            {/* Header */}
+            <div className="text-center max-w-3xl mx-auto mb-16">
+              <span className="inline-block px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-300 text-xs font-bold uppercase tracking-widest mb-4">
+                {isEn ? '💼 Focus on Results, Data Structuring & Satisfaction' : '💼 Foco em Resultado, Organização de Dados & Satisfação'}
+              </span>
+              <h2 className="text-3xl md:text-5xl font-extrabold text-white tracking-tight mb-4">
+                {isEn ? 'How we structure and scale your business' : 'Como estruturamos e escalamos o seu negócio'}
+              </h2>
+              <p className="text-slate-400 text-base md:text-lg leading-relaxed">
+                {isEn ? (
+                  <>More than isolated tools, we deliver the complete solution to your sales challenge — combining <strong className="text-white">Data Analysis & Structuring</strong>, <strong className="text-white">GPTMaker</strong>, and <strong className="text-white">Kommo CRM</strong> tailored to your operation.</>
+                ) : (
+                  <>Mais do que ferramentas soltas, entregamos a solução completa para o seu problema comercial — unindo <strong className="text-white">Análise e Organização de Dados</strong>, <strong className="text-white">GPTMaker</strong> e <strong className="text-white">Kommo CRM</strong> de acordo com a realidade da sua operação.</>
+                )}
+              </p>
+            </div>
+
+            {/* 3 Formatos de Atuação (Foco em Valor, Sem Preços de Consultoria Expostos) */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
+              <div className="p-8 rounded-3xl bg-slate-900/60 border border-white/10 hover:border-purple-500/40 transition-all flex flex-col justify-between">
+                <div>
+                  <div className="w-12 h-12 rounded-2xl bg-purple-500/10 border border-purple-500/25 flex items-center justify-center text-purple-400 mb-6 text-xl">
+                    🧠
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2">
+                    {isEn ? '1. Diagnosis, Consulting & Mentoring' : '1. Diagnóstico, Consultoria & Mentoria'}
+                  </h3>
+                  <p className="text-slate-400 text-sm leading-relaxed mb-4">
+                    {isEn
+                      ? 'Strategic mapping of your current process, commercial architecture design (StartSe AI Canvas), data intelligence, and practical guidance to unlock service and sales bottlenecks.'
+                      : 'Mapeamento estratégico do seu processo atual, desenho da arquitetura comercial (StartSe AI Canvas), inteligência de dados e direcionamento prático para destravar gargalos de atendimento e vendas.'}
+                  </p>
+                </div>
+                <div className="pt-4 border-t border-white/5 space-y-3">
+                  <div>
+                    <p className="text-base font-bold text-purple-300">{isEn ? 'Tailored Advisory (R$ 180/session)' : 'Consultoria Estratégica (R$ 180/sessão)'}</p>
+                    <p className="text-xs text-slate-500 mt-1">{isEn ? 'Book directly via Google Calendar' : 'Agendamento direto pelo Google Calendar'}</p>
+                  </div>
+                  <GoogleCalendarButton
+                    label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                    color="#8E24AA"
+                    className="w-full justify-start"
+                  />
+                </div>
+              </div>
+
+              <div className="p-8 rounded-3xl bg-gradient-to-b from-purple-950/40 to-slate-900/60 border border-purple-500/30 hover:border-purple-500/60 transition-all flex flex-col justify-between relative shadow-xl shadow-purple-950/30">
+                <span className="absolute -top-3 right-6 px-3 py-0.5 rounded-full bg-purple-500 text-white text-[10px] font-black uppercase tracking-wider">
+                  {isEn ? 'Collaborative' : 'Colaborativo'}
+                </span>
+                <div>
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400 mb-6 text-xl">
+                    🤝
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2">
+                    {isEn ? '2. Joint Implementation' : '2. Implementação Conjunta'}
+                  </h3>
+                  <p className="text-slate-400 text-sm leading-relaxed mb-4">
+                    {isEn
+                      ? 'Hands-on implementation alongside you or your team. We structure data, Kommo pipelines, and GPTMaker agents while training your staff to operate with full autonomy.'
+                      : 'Mão na massa em parceria com você ou sua equipe. Estruturamos dados, funis no Kommo e agentes no GPTMaker enquanto capacitamos seu time para operar com total segurança e autonomia.'}
+                  </p>
+                </div>
+                <div className="pt-4 border-t border-white/5">
+                  <p className="text-base font-bold text-amber-300">{isEn ? 'Enablement + Co-Delivery' : 'Capacitação + Entrega Simultânea'}</p>
+                  <p className="text-xs text-slate-400 mt-1">{isEn ? 'Scoped according to your business stage' : 'Dimensionado de acordo com o momento do seu negócio'}</p>
+                </div>
+              </div>
+
+              <div className="p-8 rounded-3xl bg-slate-900/60 border border-white/10 hover:border-teal-500/40 transition-all flex flex-col justify-between">
+                <div>
+                  <div className="w-12 h-12 rounded-2xl bg-teal-500/10 border border-teal-500/25 flex items-center justify-center text-teal-400 mb-6 text-xl">
+                    ⚡
+                  </div>
+                  <h3 className="text-xl font-bold text-white mb-2">
+                    {isEn ? '3. Full Turnkey Implementation & Support' : '3. Implementação Completa & Suporte'}
+                  </h3>
+                  <p className="text-slate-400 text-sm leading-relaxed mb-4">
+                    {isEn
+                      ? 'End-to-end delivery executed by Lídi Moura: from organizing your documents and catalogs from scratch to full configuration, QA testing, and continuous follow-up.'
+                      : 'Entrega ponta a ponta executada pela Lídi Moura: da organização inicial dos seus documentos e catálogos até a configuração completa, bateria de testes (QA) e acompanhamento contínuo.'}
+                  </p>
+                </div>
+                <div className="pt-4 border-t border-white/5">
+                  <p className="text-base font-bold text-teal-300">{isEn ? 'Turnkey Solution' : 'Solução Chave na Mão (Turnkey)'}</p>
+                  <p className="text-xs text-slate-500 mt-1">{isEn ? 'QA-validated delivery + ongoing evolution on demand' : 'Entrega validada por QA + evolução contínua sob demanda'}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Destaque Especial: Organização e Estruturação de Dados (Analista de Dados) */}
+            <div className="mb-16 p-8 md:p-10 rounded-3xl bg-gradient-to-br from-teal-950/30 via-slate-900/70 to-purple-950/30 border border-teal-500/30 shadow-2xl">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                <div className="lg:col-span-7 space-y-4">
+                  <span className="inline-block px-3 py-1 rounded-full bg-teal-500/15 border border-teal-500/30 text-teal-300 text-xs font-bold uppercase tracking-wider">
+                    {isEn ? '🗂️ Exclusive Differential · Data Analyst' : '🗂️ Diferencial Exclusivo · Analista de Dados'}
+                  </span>
+                  <h3 className="text-2xl md:text-3xl font-extrabold text-white leading-tight">
+                    {isEn
+                      ? "Don't have your documents, catalog, or business rules organized? We build them for you."
+                      : 'Não tem seus documentos, catálogo ou regras de negócio organizados? Nós fazemos isso por você.'}
+                  </h3>
+                  <p className="text-slate-300 text-sm md:text-base leading-relaxed">
+                    {isEn ? (
+                      <>An AI Agent or CRM only delivers real results when powered by clean, structured data. As a <strong className="text-white">Data Analyst</strong>, Lídi Moura organizes and structures everything your business needs before automation goes live:</>
+                    ) : (
+                      <>Um Agente de IA ou CRM só entrega resultado real se a base de dados estiver limpa e bem estruturada. Como <strong className="text-white">Analista de Dados</strong>, Lídi Moura organiza e estrutura tudo o que o seu negócio precisa antes mesmo da automação entrar no ar:</>
+                    )}
+                  </p>
+                </div>
+                <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-slate-200">
+                  <div className="p-4 rounded-2xl bg-black/35 border border-white/10">
+                    <p className="font-bold text-teal-300 mb-1">{isEn ? '📄 Documents & RAG Base' : '📄 Documentos & Base RAG'}</p>
+                    <p className="text-slate-400">{isEn ? 'Structuring manuals, policies, PDFs, and internal knowledge to power AI without hallucinations.' : 'Estruturação de manuais, políticas, PDFs e conhecimentos internos para alimentar a IA sem alucinações.'}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-black/35 border border-white/10">
+                    <p className="font-bold text-amber-300 mb-1">{isEn ? '🛍️ Catalog & Offers' : '🛍️ Catálogo & Ofertas'}</p>
+                    <p className="text-slate-400">{isEn ? 'Standardizing products, services, descriptions, terms, and Frequently Asked Questions (FAQ).' : 'Padronização de produtos, serviços, descrições, condições e perguntas frequentes (FAQ).'}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-black/35 border border-white/10">
+                    <p className="font-bold text-purple-300 mb-1">{isEn ? '⚙️ Business Rules' : '⚙️ Regras de Negócio'}</p>
+                    <p className="text-slate-400">{isEn ? 'Clear mapping of funnel stages, lead qualification criteria, and human handoff triggers.' : 'Mapeamento claro de etapas do funil, critérios de qualificação de leads e gatilhos de passagem para humanos.'}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-black/35 border border-white/10">
+                    <p className="font-bold text-blue-300 mb-1">{isEn ? '📊 Analytical Intelligence' : '📊 Inteligência Analítica'}</p>
+                    <p className="text-slate-400">{isEn ? 'Automated satisfaction surveys, commercial KPIs, and Power BI / Python dashboards.' : 'Pesquisa de satisfação automatizada, indicadores comerciais e dashboards em Power BI / Python.'}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Planos Oficiais do Kommo em Dólar (USD) + Agente IA GPTMaker */}
+            <div className="mb-12">
+              <div className="text-center max-w-3xl mx-auto mb-10">
+                <span className="text-xs font-bold uppercase tracking-widest text-blue-400 block mb-2">
+                  {isEn ? 'Official Transparency · Core No-Code Platforms' : 'Transparência Oficial · Plataforma Principal No-Code'}
+                </span>
+                <h3 className="text-2xl md:text-3xl font-extrabold text-white mb-3">
+                  {isEn ? 'Official Kommo CRM Packages (in USD) & AI Agent (GPTMaker)' : 'Pacotes Oficiais Kommo CRM (em USD) & Agente de IA (GPTMaker)'}
+                </h3>
+                <p className="text-slate-400 text-sm leading-relaxed">
+                  {isEn ? (
+                    <>Because <strong className="text-white">Kommo</strong> licenses are officially billed in US Dollars (USD), we display the official USD rates for complete transparency. Our data structuring, implementation, and advisory services are scoped to your reality after our initial diagnosis.</>
+                  ) : (
+                    <>Como as licenças da plataforma <strong className="text-white">Kommo</strong> são sempre cotadas oficialmente em dólar (USD), mantemos os valores oficiais em dólar para total transparência. Já nossos serviços de estruturação de dados, implementação e acompanhamento são apresentados sob medida após entendermos o seu cenário.</>
+                  )}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {/* Kommo Base (USD) */}
+                <div className="p-6 rounded-2xl bg-slate-900/40 border border-white/10 hover:border-blue-500/30 transition flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs text-blue-400 font-bold uppercase tracking-wider block mb-2">{isEn ? 'Kommo CRM License' : 'Licença Kommo CRM'}</span>
+                    <h4 className="text-lg font-bold text-white mb-1">{isEn ? 'Base Plan' : 'Plano Base'}</h4>
+                    <p className="text-slate-400 text-xs mb-4 leading-relaxed">
+                      {isEn
+                        ? 'Centralize WhatsApp, Instagram, and email in one unified inbox with a visual Kanban sales pipeline.'
+                        : 'Centralização de WhatsApp, Instagram e e-mail em uma única caixa de entrada com funil de vendas visual (Kanban) para organizar cada cliente.'}
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-white/5">
+                    <p className="text-xs text-slate-500">{isEn ? 'Official platform license' : 'Licença oficial da plataforma'}</p>
+                    <p className="text-2xl font-black text-white">US$ 15<span className="text-xs font-normal text-slate-400"> {isEn ? '/user/mo' : '/usuário/mês'}</span></p>
+                    <p className="text-[10px] text-slate-500 mt-1">{isEn ? '+ tailored setup & data structuring' : '+ implementação e estruturação sob medida'}</p>
+                  </div>
+                </div>
+
+                {/* Kommo Avançado (USD) */}
+                <div className="p-6 rounded-2xl bg-gradient-to-b from-blue-900/30 to-slate-900/60 border border-blue-500/40 transition flex flex-col justify-between relative shadow-lg">
+                  <span className="absolute -top-2.5 right-4 px-2.5 py-0.5 rounded-full bg-blue-500 text-white text-[9px] font-black uppercase">{isEn ? 'Most Popular' : 'Mais Escolhido'}</span>
+                  <div>
+                    <span className="text-xs text-blue-300 font-bold uppercase tracking-wider block mb-2">{isEn ? 'Kommo CRM License' : 'Licença Kommo CRM'}</span>
+                    <h4 className="text-lg font-bold text-white mb-1">{isEn ? 'Advanced Plan' : 'Plano Avançado'}</h4>
+                    <p className="text-slate-300 text-xs mb-4 leading-relaxed">
+                      {isEn
+                        ? 'Everything in Base + Salesbot (no-code bot), pipeline automations, automated follow-ups, and performance reports.'
+                        : 'Tudo do Base + Salesbot (robô de vendas), automações de pipeline sem código, follow-ups automáticos e relatórios de performance.'}
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-white/5">
+                    <p className="text-xs text-slate-400">{isEn ? 'Official platform license' : 'Licença oficial da plataforma'}</p>
+                    <p className="text-2xl font-black text-white">US$ 25<span className="text-xs font-normal text-slate-300"> {isEn ? '/user/mo' : '/usuário/mês'}</span></p>
+                    <p className="text-[10px] text-blue-300 mt-1">{isEn ? '+ tailored setup & data structuring' : '+ implementação e estruturação sob medida'}</p>
+                  </div>
+                </div>
+
+                {/* Kommo Empresarial (USD) */}
+                <div className="p-6 rounded-2xl bg-slate-900/40 border border-white/10 hover:border-blue-500/30 transition flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs text-indigo-400 font-bold uppercase tracking-wider block mb-2">{isEn ? 'Kommo CRM License' : 'Licença Kommo CRM'}</span>
+                    <h4 className="text-lg font-bold text-white mb-1">{isEn ? 'Enterprise Plan' : 'Plano Empresarial'}</h4>
+                    <p className="text-slate-400 text-xs mb-4 leading-relaxed">
+                      {isEn
+                        ? 'Everything in Advanced + high-volume lead management, Lead Scoring, advanced security profiles, and scale tools.'
+                        : 'Tudo do Avançado + gestão para alto volume de leads, Lead Scoring, perfis avançados de segurança e atendimento em escala.'}
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-white/5">
+                    <p className="text-xs text-slate-500">{isEn ? 'Official platform license' : 'Licença oficial da plataforma'}</p>
+                    <p className="text-2xl font-black text-white">US$ 45<span className="text-xs font-normal text-slate-400"> {isEn ? '/user/mo' : '/usuário/mês'}</span></p>
+                    <p className="text-[10px] text-slate-500 mt-1">{isEn ? '+ tailored setup & data structuring' : '+ implementação e estruturação sob medida'}</p>
+                  </div>
+                </div>
+
+                {/* Agente de IA GPTMaker */}
+                <div className="p-6 rounded-2xl bg-gradient-to-b from-amber-900/25 to-slate-900/60 border border-amber-500/40 transition flex flex-col justify-between relative shadow-lg">
+                  <span className="absolute -top-2.5 right-4 px-2.5 py-0.5 rounded-full bg-amber-500 text-black text-[9px] font-black uppercase">{isEn ? 'Conversational AI' : 'IA Conversacional'}</span>
+                  <div>
+                    <span className="text-xs text-amber-400 font-bold uppercase tracking-wider block mb-2">{isEn ? 'GPTMaker + Data' : 'GPTMaker + Dados'}</span>
+                    <h4 className="text-lg font-bold text-white mb-1">{isEn ? '24/7 AI Agent' : 'Agente de IA 24/7'}</h4>
+                    <p className="text-slate-300 text-xs mb-4 leading-relaxed">
+                      {isEn
+                        ? 'Intelligent agent trained with your documents, catalog, and business rules to serve on WhatsApp and sync with Kommo.'
+                        : 'Agente inteligente treinado com os documentos, catálogo e regras do seu negócio para atender no WhatsApp e integrar ao Kommo.'}
+                    </p>
+                  </div>
+                  <div className="pt-4 border-t border-white/5">
+                    <p className="text-xs text-amber-300">{isEn ? 'Accessible monthly plan' : 'Manutenção mensal acessível'}</p>
+                    <p className="text-xl font-black text-white">{isEn ? 'From R$ 80' : 'A partir de R$ 80'}<span className="text-xs font-normal text-slate-300">{isEn ? '/mo' : '/mês'}</span></p>
+                    <p className="text-[10px] text-amber-300/90 mt-1">{isEn ? '+ setup & knowledge base structuring' : '+ implementação e estruturação da base'}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* CTAs Finais da Seção: WhatsApp Business + Agendamento Direto */}
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+              <a
+                href={isEn
+                  ? "https://wa.me/5541992557600?text=Hello%20Lidi%21%20%5BOrigin%3A%20Hub%20LP%20-%20Solutions%20%26%20Kommo%5D%20I%20want%20to%20talk%20about%20structuring%20my%20data%2C%20Kommo%20CRM%2C%20and%20AI%20Agent."
+                  : "https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Solu%C3%A7%C3%B5es%20%26%20Kommo%5D%20Quero%20conversar%20sobre%20como%20estruturar%20meus%20dados%2C%20Kommo%20CRM%20e%20Agente%20de%20IA."}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-3 px-8 py-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-extrabold text-sm md:text-base rounded-2xl shadow-xl shadow-purple-600/30 transition-all hover:-translate-y-0.5 active:scale-[0.98]"
+              >
+                <MessageCircle size={20} /> {isEn ? 'Chat on WhatsApp Business →' : 'Falar no WhatsApp Business →'}
+              </a>
+              <GoogleCalendarButton
+                label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                color="#8E24AA"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* ========== C. SOBRE NÓS (INSTITUTIONAL) ========== */}
+
+        {/* 1. MANIFESTO (TEXTO) */}
+        <section id="sobre" className="py-20 px-6 bg-[#05020a]">
+          <div className="max-w-4xl mx-auto">
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-8 text-center">{t('manifesto')}</h2>
+            <div className="prose prose-invert max-w-none">
+              <p className="text-lg text-slate-300 leading-relaxed mb-6">
+                {t('manifestoText')}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* 2. TECNOLOGIA PARA TODOS */}
+        <section className="py-24 px-6 bg-[#02040a] text-center">
+          <div className="max-w-5xl mx-auto">
+            <div className="w-16 h-16 bg-amber-500/10 rounded-full flex items-center justify-center mx-auto mb-6 text-amber-500"><Globe size={32} /></div>
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">{t('techForAll')}</h2>
+
+            <div className="flex flex-wrap justify-center gap-3 mb-12">
+              {(isEn ? ["Atypical Parents", "Neurodivergent", "Indigenous & Reclaiming", "Entrepreneur Parents", "Local Businesses", "Riverside Communities", "PwD", "LGBTQIAPN+", "Black & Brown People", "Communities", "NGOs"] : ["Mães e Pais Atípicos", "Neurodivergentes", "Povos Indígenas & Originários", "Mães e Pais Empreendedores", "Negócios Locais", "Comunidades Ribeirinhas", "PcD", "LGBTQIAPN+", "Pessoas Pretas e Pardas", "Comunidades & Coletivos", "ONGs & Impacto Social"]).map((tag) => (
+                <span key={tag} className="px-5 py-2 rounded-full bg-slate-900 border border-white/10 text-slate-300 text-sm font-semibold cursor-default">{tag}</span>
+              ))}
+            </div>
+
+            <div className="bg-gradient-to-r from-fuchsia-900/20 to-amber-900/20 p-8 rounded-3xl border border-white/10 max-w-3xl mx-auto text-center">
+              <span className="inline-block px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase tracking-widest mb-3">
+                {isEn ? '🌱 Accessible Tech & Social Impact' : '🌱 Tecnologia Acessível & Impacto Social'}
+              </span>
+              <h3 className="text-2xl font-bold text-white mb-4">
+                {isEn ? 'Purpose-Driven Special Conditions' : 'Condições Especiais com Propósito'}
+              </h3>
+              <p className="text-slate-300 text-sm leading-relaxed mb-6 max-w-2xl mx-auto">
+                {isEn
+                  ? 'Social impact, education, collaborative economy, and purpose-driven initiatives can apply for special conditions. Grants, social discounts, or reduced scopes are evaluated directly with Lídi Moura based on project purpose, required scope, and operational sustainability.'
+                  : 'Projetos de impacto social, educação, economia colaborativa e iniciativas com propósito podem solicitar uma condição especial. Bolsas, descontos sociais ou escopos reduzidos são avaliados diretamente com Lídi Moura, considerando a finalidade do projeto, o escopo necessário e a sustentabilidade da operação.'}
+              </p>
+              <div className="flex flex-col md:flex-row gap-4 justify-center items-center">
+                <button onClick={() => window.open(isEn ? 'https://wa.me/5541992557600?text=Hello%20Lidi%21%20%5BOrigin%3A%20Hub%20LP%20-%20Social%20Impact%5D%20I%20would%20like%20to%20inquire%20about%20the%20Tech%20for%20All%20program.' : 'https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Impacto%20Social%5D%20Gostaria%20de%20consultar%20sobre%20o%20programa%20Tecnologia%20para%20Todos.', '_blank')} className="px-6 py-3 bg-green-600 hover:bg-green-500 text-white rounded-xl font-bold flex items-center justify-center gap-2 w-full md:w-auto shadow-lg">
+                  <MessageCircle size={18} /> {t('socialConsult')}
+                </button>
+                <button onClick={openAmazoChat} className="px-6 py-3 bg-fuchsia-600 hover:bg-fuchsia-500 text-white rounded-xl font-bold flex items-center justify-center gap-2 w-full md:w-auto shadow-lg">
+                  <Bot size={18} /> {isEn ? 'Talk to Amazô.guia (G10)' : 'Falar com Amazô.guia (G10)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. EQUIPE — Layout Inteligente, Fluido e Responsivo */}
+        <section id="time" className="py-20 px-4 sm:px-6 bg-[#02040a] relative z-10">
+          <div className="text-center mb-10">
+            <h2 className="text-3xl md:text-4xl font-bold text-white mb-3">{t('team')}</h2>
+            <p className="text-slate-400 text-sm max-w-xl mx-auto">
+              {isEn
+                ? 'Human leadership specialized in Data, AI & Automation combined with a squad of intelligent agents.'
+                : 'Liderança humana especializada em Dados, IA e Automação combinada com esquadrão de agentes inteligentes.'}
+            </p>
+          </div>
+
+          <div className="max-w-3xl mx-auto">
+            {/* Barra seletora de membros + setas */}
+            <div className="flex items-center justify-between gap-2 mb-6 px-2">
+              <button
+                onClick={() => setActiveTeamIndex((p) => p === 0 ? TEAM_MEMBERS.length - 1 : p - 1)}
+                className="p-2.5 bg-slate-800/90 hover:bg-slate-700 border border-white/10 rounded-full text-white transition-all shadow-lg flex-shrink-0"
+                aria-label="Previous member"
+              >
+                <ChevronLeft size={20} />
+              </button>
+
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {TEAM_MEMBERS.map((member, idx) => (
+                  <button
+                    key={member.id}
+                    onClick={() => setActiveTeamIndex(idx)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all border ${
+                      activeTeamIndex === idx
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm'
+                        : 'bg-slate-900/60 border-white/10 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {member.name}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={() => setActiveTeamIndex((p) => p === TEAM_MEMBERS.length - 1 ? 0 : p + 1)}
+                className="p-2.5 bg-slate-800/90 hover:bg-slate-700 border border-white/10 rounded-full text-white transition-all shadow-lg flex-shrink-0"
+                aria-label="Next member"
+              >
+                <ChevronRight size={20} />
+              </button>
+            </div>
+
+            {/* Card Principal Dinâmico */}
+            <div className="text-center p-6 sm:p-8 md:p-10 bg-[#0f0518] border border-white/10 rounded-3xl w-full shadow-2xl flex flex-col items-center transition-all duration-300">
+              <div className={`w-24 h-24 mx-auto rounded-full flex items-center justify-center text-4xl border-2 ${TEAM_MEMBERS[activeTeamIndex].color.split(' ')[0]} bg-slate-800 mb-4 overflow-hidden shadow-xl`}>
+                {TEAM_MEMBERS[activeTeamIndex].image
+                  ? <img src={TEAM_MEMBERS[activeTeamIndex].image} alt={TEAM_MEMBERS[activeTeamIndex].name} className="w-full h-full object-cover" />
+                  : <span>{(TEAM_MEMBERS[activeTeamIndex] as any).emoji || '🤖'}</span>}
+              </div>
+
+              <h3 className="text-2xl md:text-3xl font-extrabold text-white mb-2">{TEAM_MEMBERS[activeTeamIndex].name}</h3>
+              <span className={`text-xs uppercase font-bold tracking-wider mb-4 block max-w-xl leading-relaxed ${TEAM_MEMBERS[activeTeamIndex].color.split(' ')[1]}`}>
+                {TEAM_MEMBERS[activeTeamIndex].role}
+              </span>
+
+              <p className="text-slate-200 text-sm md:text-base leading-relaxed max-w-2xl mb-6">
+                "{TEAM_MEMBERS[activeTeamIndex].pitch}"
+              </p>
+
+              {/* Badges estratégicas */}
+              {(TEAM_MEMBERS[activeTeamIndex] as any).badges && (
+                <div className="flex flex-wrap items-center justify-center gap-2 mb-6 max-w-2xl">
+                  {((TEAM_MEMBERS[activeTeamIndex] as any).badges as string[]).map((badge) => (
+                    <span
+                      key={badge}
+                      className="px-3 py-1.5 rounded-xl bg-white/5 border border-amber-500/25 text-amber-200 text-xs font-semibold"
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {/* Links Sociais + Portfólio */}
+              <div className="flex flex-wrap items-center justify-center gap-3 mb-2">
+                {TEAM_MEMBERS[activeTeamIndex].linkedin && (
+                  <a
+                    href={TEAM_MEMBERS[activeTeamIndex].linkedin}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-300 hover:bg-blue-500/20 text-xs font-bold transition-colors"
+                  >
+                    <Linkedin size={16} /> LinkedIn
+                  </a>
+                )}
+                {(TEAM_MEMBERS[activeTeamIndex] as any).github && (
+                  <a
+                    href={(TEAM_MEMBERS[activeTeamIndex] as any).github}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/5 border border-white/15 text-slate-300 hover:bg-white/10 text-xs font-bold transition-colors"
+                  >
+                    <Github size={16} /> GitHub
+                  </a>
+                )}
+                {(TEAM_MEMBERS[activeTeamIndex] as any).portfolio && (
+                  <a
+                    href={(TEAM_MEMBERS[activeTeamIndex] as any).portfolio}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500/10 border border-teal-500/30 text-teal-300 hover:bg-teal-500/20 text-xs font-bold transition-colors"
+                  >
+                    <Briefcase size={16} /> {isEn ? "Link d'Água Portfolio" : "Portfólio Link d'Água"}
+                  </a>
+                )}
+              </div>
+
+              {activeTeamIndex === 0 && (
+                <>
+                  <IcebergDetails isEn={isEn} />
+                  <div className="mt-6 pt-6 border-t border-white/10 w-full flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <a
+                      href={isEn
+                        ? "https://wa.me/5541992557600?text=Hello%20Lidi%21%20%5BOrigin%3A%20Hub%20LP%20-%20Lidi%20Profile%20Card%5D%20I%20saw%20your%20profile%20on%20the%20Hub%20LP%20and%20want%20to%20connect%20about%20Data%2C%20AI%2C%20Kommo%2C%20or%20opportunities."
+                        : "https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Card%20Perfil%20Lidi%5D%20Vi%20seu%20perfil%20t%C3%A9cnico%20na%20LP%20do%20Hub%20e%20quero%20conversar%20sobre%20Dados%2C%20IA%2C%20Kommo%20ou%20oportunidades."}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-lg"
+                    >
+                      <MessageCircle size={15} /> {isEn ? 'WhatsApp Business' : 'Falar no WhatsApp Business'}
+                    </a>
+                    <GoogleCalendarButton
+                      label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                      color="#8E24AA"
+                    />
+                    <a
+                      href={AMAZO_G10_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-fuchsia-600/20 hover:bg-fuchsia-600/30 border border-fuchsia-500/40 text-fuchsia-300 text-xs font-bold transition-all"
+                    >
+                      <Bot size={15} /> {isEn ? 'Test Amazô.guia (G10)' : 'Testar Amazô.guia (G10)'}
+                    </a>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {/* KOMMO PARTNER — Enxuto e expansível */}
+        <KommoPartnerSection />
+
+        {/* FOOTER ENXUTO & BILÍNGUE (Sem repetição de textos) */}
+        <footer className="py-10 text-center text-slate-500 text-xs bg-[#02040a] border-t border-white/5">
+          <div className="max-w-4xl mx-auto px-6 space-y-3">
+            <div className="flex items-center justify-center gap-2">
+              <Leaf className="w-4 h-4 text-teal-500" />
+              <p className="text-white font-bold text-sm">Encontro d'Água Hub Digital</p>
+              <span className="text-slate-700">•</span>
+              <span className="text-slate-400">{isEn ? '"Reforesting the Digital"' : '"Reflorestar o Digital"'}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs">
+              <GoogleCalendarButton
+                label={isEn ? 'Book your consultation' : 'Agende sua consultoria'}
+                color="#8E24AA"
+              />
+              <span className="text-slate-700">•</span>
+              <a
+                href={isEn
+                  ? "https://wa.me/5541992557600?text=Hello%20Lidi%21%20%5BOrigin%3A%20Hub%20LP%20-%20Footer%5D%20I%20would%20like%20to%20talk%20about%20Encontro%20d%27%C3%81gua%20Hub%20solutions."
+                  : "https://wa.me/5541992557600?text=Ol%C3%A1%20Lidi%21%20%5BOrigem%3A%20LP%20Hub%20-%20Rodap%C3%A9%5D%20Gostaria%20de%20conversar%20sobre%20as%20solu%C3%A7%C3%B5es%20do%20Encontro%20d%27%C3%81gua%20Hub."}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-400 hover:underline font-medium"
+              >
+                💬 WhatsApp Business: +55 (41) 99255-7600
+              </a>
+              <span className="text-slate-700">•</span>
+              <a href={AMAZO_G10_URL} target="_blank" rel="noopener noreferrer" className="text-fuchsia-400 hover:underline font-medium">
+                🌿 Amazô.guia (G10)
+              </a>
+            </div>
+            <p className="text-slate-600 text-[11px]">
+              © 2026 Encontro d'Água Hub · {isEn ? 'Independent entity & Certified Kommo Partner · All rights reserved.' : 'Entidade independente e Parceira Certificada Kommo · Todos os direitos reservados.'}
+            </p>
+          </div>
+        </footer>
+      </div>
+
+      {/* Application Modal */}
+      <ApplicationModal
+        isOpen={isApplicationModalOpen}
+        onClose={() => setIsApplicationModalOpen(false)}
+      />
+
+      {/* Lead Capture Modal — Oferta de Lançamento Agente IA V4.4 */}
+      <LeadCaptureModal
+        isOpen={isLeadModalOpen}
+        onClose={() => { setIsLeadModalOpen(false); setPrefilledInterest(undefined); }}
+        source="hub-lp-launch"
+        prefilledData={prefilledInterest ? { interest: prefilledInterest } : undefined}
+      />
+    </div>
+  );
+}
