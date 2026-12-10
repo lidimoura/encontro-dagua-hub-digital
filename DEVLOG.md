@@ -1,5 +1,31 @@
 # 🛠️ DEVLOG — Encontro d'água Hub Digital
 
+## 2026-12-09 — V10.7 (Segurança Supabase): RLS EM `public.notifications` & `security_invoker` EM `public.v_deal_kpis` 🛡️
+
+**Contexto:** Inspeção do Security Advisor do Supabase apontou 2 alertas críticos legados neste projeto compartilhado (`public.notifications` com RLS desativado e `public.v_deal_kpis` como view `SECURITY DEFINER`). A auditoria nos repositórios locais confirmou que ambos os objetos pertencem ao **CRM legado (`encontro-dagua-hub-digital`)**, com **impacto zero** no `link-dagua`, na Mazô Privada ou na Amazô Pública.
+
+**Correções SQL aplicadas no Supabase pela CEO Lídi Moura (com sucesso):**
+1. `ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;` — bloqueia exposição pública na tabela legada de notificações.
+2. `ALTER VIEW public.v_deal_kpis SET (security_invoker = true);` — força a view de KPIs do Kanban legado a respeitar o RLS do usuário consultante em vez do criador.
+3. `REVOKE ALL ON public.v_deal_kpis FROM anon;` — garante que visitantes não autenticados não consultem a view.
+
+**ClickUp:** Tarefa [17ty0v0089d](https://app.clickup.com/t/17ty0v0089d) concluída com registro sanitizado.
+
+---
+
+## 2026-12-04 — V10.6 (Segurança): BLINDAGEM ZERO-CLIENT-SIDE KEY (`gemini-proxy`) & REMOÇÃO DE `VITE_GEMINI_*` 🛡️
+
+**Incidente:** Detecção de exposição da chave `...PBTs` (*CRM-HUB-Gemini API Key*) no bundle JavaScript público gerado pelo Vite, resultando na suspensão preventiva do `Default Gemini Project` (`gen-lang-client-0231047235`).
+
+**Ações de Contenção Aplicadas:**
+1. **Edge Function `supabase/functions/gemini-proxy/index.ts`:** Criada para intermediar chamadas simples (`callGemini`) e chamadas streaming/tools do `@ai-sdk/google` (`/v1beta/models/*`), lendo `GEMINI_API_KEY` e `GEMINI_API_KEY_SECONDARY` exclusivamente dos **Supabase Secrets**, com CORS restrito aos domínios do Hub e fallback automático em `429`/`503`.
+2. **Migração Integral do Front-End:** Atualizados `src/services/geminiProxy.ts`, `src/services/ai/config.ts`, `src/services/geminiService.ts`, `src/context/settings/SettingsContext.tsx`, `src/features/ai-hub/hooks/useCRMAgent.ts`, `src/features/prompt-lab/PromptLabPage.tsx`, `src/features/qrdagua/QRdaguaPage.tsx`, `src/hooks/useAgent.ts` e `src/lib/gemini/fetchToolPricing.ts` para roteamento exclusivo via `gemini-proxy` (mantendo suporte apenas a BYOK opcional inserido pelo próprio usuário).
+3. **Limpeza de Build & Env:** Removidos `define` (`process.env.GEMINI_API_KEY` / `API_KEY`) de `vite.config.ts`, `VITE_GEMINI_API_KEY` de `src/vite-env.d.ts` e variáveis `VITE_GEMINI_*` de `.env.example`.
+
+**Regra Permanente:** **Zero-Client-Side Key + Isolamento por Projeto GCP** — nenhuma chave de IA (`AIzaSy...`) deve usar prefixo `VITE_` ou ser injetada no bundle do navegador.
+
+---
+
 ## 2026-10-26 — V10.5: BOTÃO OFICIAL EMBUTIDO DO GOOGLE CALENDAR APPOINTMENT SCHEDULING (CONSULTORIA R$ 180) 📅
 
 **Contexto:** Incorporação do widget oficial de agendamento do Google Calendar (`scheduling-button-script.css` + `scheduling-button-script.js` com `calendar.schedulingButton.load`, cor `#8E24AA` e rótulo `"Agende sua consultoria"`) apontando para a agenda de consultoria (`R$ 180`) do Encontro d'Água Hub (`https://calendar.google.com/calendar/appointments/schedules/AcZssZ39jIFaE98TdoKnOmL7sOYtM0lQHu7F-hcQm5JU8nYfeCbtzoUAJ7lQXXO9hHxYW-9hvOMejMAm?gv=true`), substituindo todos os links anteriores que mencionavam ou encaminhavam para o agendamento de consultoria com `encontrodaguahub`.
