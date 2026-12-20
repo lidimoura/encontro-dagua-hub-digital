@@ -1,5 +1,31 @@
 # 🛠️ DEVLOG — Encontro d'água Hub Digital
 
+## 2026-12-20 — V10.8 (Sincronia Supabase Compartilhado com link d'água — Hardening, Triggers, RLS & GA4 Secrets) 🛡️
+
+**Contexto:** Registro de referência cruzada das alterações estruturais e de cibersegurança aplicadas no projeto Supabase compartilhado (`bcdyxnauokxikrtmhnlm` / `crm-encontro-dagua`) durante a Fase 2 (`V10.24`–`V10.24.3`) do `link d'água`, mantendo rastreabilidade integral entre o CRM legado do Hub e o SaaS `link d'água`.
+
+**Migrations e mudanças de banco já aplicadas em produção (`bcdyxnauokxikrtmhnlm`):**
+1. **Triggers em `public.profiles`:**
+   - Corrigido `handle_new_user()` (`20261220_fix_handle_new_user_trigger.sql`) para preencher `user_id = NEW.id` e `company_id = NULL` (evitando violação de `profiles_company_id_fkey`).
+   - Removidos 2 triggers legados quebrados do CRM (`20261220_security_hardening_and_drop_broken_triggers.sql`): `trigger_sync_profile_to_contacts` (referenciava `NEW.username` inexistente) e `plg_new_lead_trigger` (criava `deals` automáticos para cada novo perfil).
+   - Adicionado `trg_guard_profile_privilege_columns`: bloqueia autoescalada de `is_super_admin`, `role`, `plan_type`, `status`, `plan_expires_at` e `plan_validity_months` por usuários autenticados comuns.
+2. **Backfill & RLS de `public.profiles` (`20261220_backfill_profile_user_id_and_rls.sql`):**
+   - Preenchido `user_id = id` em perfis legados com `user_id IS NULL` (`0` pendentes).
+   - Políticas `profiles_select`, `profiles_insert`, `profiles_update` e `profiles_delete` migradas para `public.get_is_super_admin()` (substituindo o claim JWT inexistente `is_super_admin`).
+3. **Blindagem de `public.app_settings` e GA4 Secrets:**
+   - Política `Super Admin can manage app_settings` restrita a `authenticated` + `public.get_is_super_admin()`.
+   - Leitura pública limitada estritamente à chave `lp_offer_config`.
+   - Linha legada `ga4_config` removida do banco (`0` chaves privadas em `public.app_settings`); Edge Function `ga4-analytics` ativa em **`v12`** lendo `GA4_PROPERTY_ID` e `GA4_SERVICE_ACCOUNT_JSON` exclusivamente dos **Supabase Edge Function Secrets**.
+4. **Extensões de schema do `link d'água` (`20261219_fase2_superadmin_and_factory.sql`):**
+   - Novas colunas: `qr_links.expires_at`, `qr_links.validity_months`; `profiles.whatsapp`, `profiles.plan_validity_months`, `profiles.brand_dagua_notes`, `profiles.archived_at`.
+   - Novas tabelas com RLS: `lp_funnel_events` e `admin_audit_logs`.
+   - Nota de exclusão de leads no `link d'água`: a ação `delete-lead` da Edge Function `admin-management` limpa referências legadas em `leads`, `deals`, `activities`, `ai_decisions`, `ai_audio_notes` e `crm_briefings` antes de remover o contato.
+5. **Fechamento da brecha legada `role = 'admin'` (concluído em produção):**
+   - No `link d'água`, `AdminPanel.tsx`, `supabase/functions/admin-management/index.ts` (**`v22`**, `ACTIVE`, `verify_jwt: true`) e `supabase/functions/ai-message-helper/index.ts` (**`v6`**, `ACTIVE`, `verify_jwt: true`) foram restringidos exclusivamente a **`is_super_admin = true`** (impedindo que contas legadas com `role = 'admin'` do CRM acionem rotas administrativas). Deploy concluído em produção no Supabase (`bcdyxnauokxikrtmhnlm`).
+   - Auditoria de contas confirmou que `hey@espion.uk` foi removida de `public.profiles` e `auth.users`, e apenas `lidimfc@gmail.com` possui `is_super_admin = true`.
+
+---
+
 ## 2026-12-09 — V10.7 (Segurança Supabase): RLS EM `public.notifications` & `security_invoker` EM `public.v_deal_kpis` 🛡️
 
 **Contexto:** Inspeção do Security Advisor do Supabase apontou 2 alertas críticos legados neste projeto compartilhado (`public.notifications` com RLS desativado e `public.v_deal_kpis` como view `SECURITY DEFINER`). A auditoria nos repositórios locais confirmou que ambos os objetos pertencem ao **CRM legado (`encontro-dagua-hub-digital`)**, com **impacto zero** no `link-dagua`, na Mazô Privada ou na Amazô Pública.
