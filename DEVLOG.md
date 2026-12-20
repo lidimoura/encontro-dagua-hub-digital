@@ -1,5 +1,16 @@
 # 🛠️ DEVLOG — Encontro d'água Hub Digital
 
+## 2026-12-20 — V10.8.1 (DNS `encontrodagua.com` migrado para Cloudflare Free — `hub` e `agility` preservados) 🌐
+
+**Contexto:** Migração dos nameservers de `encontrodagua.com` (Hostinger → Cloudflare Free: `deborah.ns.cloudflare.com` e `yisroel.ns.cloudflare.com`, zona `active`) para viabilizar hospedagem comercial gratuita do `link d'água` em Cloudflare Workers com Static Assets.
+
+**Impacto no Hub Digital e subdomínios legados:**
+- **`hub.encontrodagua.com`:** adicionado manualmente na Cloudflare (`CNAME → 9cd87efe554b9154.vercel-dns-017.com`) em **`DNS only` (nuvem cinza)** — hospedagem segue intacta na Vercel até futura migração dedicada.
+- **`agility.encontrodagua.com`:** adicionado na Cloudflare (`CNAME → cname.vercel-dns.com`) em **`DNS only` (nuvem cinza)** — preservado sem queda.
+- **`n8n.encontrodagua.com`:** mantido em **`DNS only` (nuvem cinza)** apontando para `147.15.35.144` (OCI), preservando SSL e webhooks do n8n.
+
+---
+
 ## 2026-12-20 — V10.8 (Sincronia Supabase Compartilhado com link d'água — Hardening, Triggers, RLS & GA4 Secrets) 🛡️
 
 **Contexto:** Registro de referência cruzada das alterações estruturais e de cibersegurança aplicadas no projeto Supabase compartilhado (`bcdyxnauokxikrtmhnlm` / `crm-encontro-dagua`) durante a Fase 2 (`V10.24`–`V10.24.3`) do `link d'água`, mantendo rastreabilidade integral entre o CRM legado do Hub e o SaaS `link d'água`.
